@@ -61,8 +61,10 @@ export interface DecryptedConnectData {
 }
 
 export interface DeeplinkProviderConfig {
+  /** The app's redirect link (`metadata.redirect`), sent as `redirect_link`. */
   appScheme: string;
-  dappUrl: string;
+  /** Sent as `app_url` with the `connect` request. Each connector decides its value. */
+  appUrl: string;
   storage: Storage;
   cluster?: Cluster;
   dappEncryptionKeyPair: nacl.BoxKeyPair;

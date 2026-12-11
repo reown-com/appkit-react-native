@@ -1,5 +1,6 @@
 import { solana, solanaDevnet, type Metadata } from '@reown/appkit-common-react-native';
 import { PhantomConnector } from '../connectors/PhantomConnector';
+import { SolflareConnector } from '../connectors/SolflareConnector';
 import {
   createFakeWallet,
   createMemoryStorage,
@@ -196,6 +197,84 @@ describe('DeeplinkConnector', () => {
       expect(connector.getProvider()).not.toBe(firstProvider);
       expect(pending.status).toBe('rejected');
       expect(env.urlListenerCount()).toBe(0);
+    });
+  });
+
+  describe('connect request', () => {
+    const getConnectParams = () => {
+      const connectUrl = env.openURL.mock.calls
+        .map(([url]) => url as string)
+        .find(url => getDeeplinkMethod(url) === 'connect');
+
+      return new URLSearchParams(connectUrl!.split('?')[1]);
+    };
+
+    // Phantom rejects `connect` unless `app_url` shares the redirect link's origin or custom scheme,
+    // so `app_url` comes from the redirect link, not from `metadata.url`
+    it.each([
+      [
+        'an https redirect on a different host from metadata.url',
+        { universal: 'https://appkit-lab.reown.com/rn_appkit' },
+        'https://appkit-lab.reown.com/rn_appkit',
+        'https://appkit-lab.reown.com'
+      ],
+      [
+        'a custom-scheme redirect with an https metadata.url',
+        { native: 'appkitrn://' },
+        'appkitrn://',
+        'appkitrn://'
+      ],
+      [
+        'a redirect with a path and query',
+        {
+          native: 'appkitrn://',
+          universal: 'https://appkit-lab.reown.com/rn_appkit/callback?source=wallet'
+        },
+        'https://appkit-lab.reown.com/rn_appkit/callback?source=wallet',
+        'https://appkit-lab.reown.com'
+      ]
+    ])(
+      'sends an app_url matching the redirect link for %s',
+      async (_, redirect, expectedRedirectLink, expectedAppUrl) => {
+        wallet = createFakeWallet({
+          appScheme: expectedRedirectLink,
+          encryptionKeyFieldName: 'phantom_encryption_public_key'
+        });
+
+        await connector.init({
+          storage: storage.storage,
+          metadata: { ...metadata, url: 'https://reown.com/appkit', redirect }
+        });
+        const result = track(connector.connect({ defaultNetwork: solana }));
+        await flushPromises();
+
+        // The fake wallet answers on the redirect link, so the whole flow completes
+        expect(result.status).toBe('resolved');
+        const params = getConnectParams();
+        expect(params.get('redirect_link')).toBe(expectedRedirectLink);
+        expect(params.get('app_url')).toBe(expectedAppUrl);
+      }
+    );
+
+    // Solflare reads the title and icon from app_url and has no matching rule
+    it('sends metadata.url as app_url to Solflare', async () => {
+      const solflare = new SolflareConnector();
+      behaviour = { connect: 'ignore' };
+      await solflare.init({
+        storage: storage.storage,
+        metadata: {
+          ...metadata,
+          url: 'https://reown.com/appkit',
+          redirect: { native: 'appkitrn://' }
+        }
+      });
+      track(solflare.connect({ defaultNetwork: solana }));
+      await flushPromises();
+
+      const params = getConnectParams();
+      expect(params.get('redirect_link')).toBe('appkitrn://');
+      expect(params.get('app_url')).toBe('https://reown.com/appkit');
+      solflare.getProvider().destroy();
     });
   });
 
