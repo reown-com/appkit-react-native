@@ -4,9 +4,10 @@ const rootConfig = require('../../jest.config');
 const commonConfig = {
   ...rootConfig,
   setupFilesAfterEnv: ['./jest-setup.ts'],
-  // @solana/web3.js pulls in @solana/* packages whose React Native entry points are ESM (.mjs)
+  // @solana/web3.js pulls in @solana/* packages whose React Native entry points are ESM (.mjs),
+  // and jayson's own uuid copy (node_modules/jayson/node_modules/uuid) resolves to an ESM build
   transformIgnorePatterns: [
-    'node_modules/(?!(react-native|@react-native|react-native-.*|@react-native-.*|@solana|uuid)/)'
+    'node_modules/(?!(react-native|@react-native|react-native-.*|@react-native-.*|@solana|jayson|uuid)/)'
   ],
   transform: {
     '^.+\\.(js|jsx|ts|tsx|mjs)$': ['babel-jest', { configFile: './babel.config.js' }]
