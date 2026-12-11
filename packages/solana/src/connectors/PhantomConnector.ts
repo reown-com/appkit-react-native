@@ -2,7 +2,8 @@ import { ConstantsUtil, type WalletInfo } from '@reown/appkit-common-react-nativ
 import { DeeplinkConnector } from './DeeplinkConnector';
 import type { PhantomConnectorConfig } from '../types';
 
-const PHANTOM_BASE_URL = 'https://phantom.app/ul/v1';
+// phantom.app no longer publishes an Apple app association. phantom.com does, for /ul/*.
+const PHANTOM_BASE_URL = 'https://phantom.com/ul/v1';
 const PHANTOM_CONNECTOR_STORAGE_KEY = '@appkit/phantom-connector-data';
 const PHANTOM_DAPP_KEYPAIR_STORAGE_KEY = '@appkit/phantom-dapp-secret-key';
 

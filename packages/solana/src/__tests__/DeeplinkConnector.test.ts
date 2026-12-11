@@ -74,6 +74,12 @@ describe('DeeplinkConnector', () => {
     expect(result.status).toBe('resolved');
   };
 
+  it('opens Phantom on phantom.com so iOS can route the universal link', async () => {
+    await connect();
+    const [url] = env.openURL.mock.calls[0];
+    expect(String(url).startsWith('https://phantom.com/ul/v1/')).toBe(true);
+  });
+
   // switchNetwork keeps its existing flow (disconnect, then connect on the new cluster)
   it('switches network by disconnecting and connecting again, without emitting disconnect', async () => {
     await connect();
