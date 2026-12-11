@@ -11,7 +11,8 @@ import {
   solana,
   solanaDevnet,
   solanaTestnet,
-  type ConnectionProperties
+  type ConnectionProperties,
+  type Metadata
 } from '@reown/appkit-common-react-native';
 import nacl from 'tweetnacl';
 import bs58 from 'bs58';
@@ -47,6 +48,8 @@ export abstract class DeeplinkConnector extends WalletConnector {
   protected abstract getStorageKey(): string;
   protected abstract getDappKeypairStorageKey(): string;
   protected abstract getEncryptionKeyFieldName(): string;
+  /** The `app_url` sent with the wallet's `connect` request. */
+  protected abstract getAppUrl(metadata: Metadata, redirectLink: string): string;
 
   override async init(ops: ConnectorInitOptions) {
     super.init(ops);
@@ -62,7 +65,7 @@ export abstract class DeeplinkConnector extends WalletConnector {
 
     const providerConfig: DeeplinkProviderConfig = {
       appScheme,
-      dappUrl: ops.metadata.url,
+      appUrl: this.getAppUrl(ops.metadata, appScheme),
       storage: ops.storage,
       type: this.type as 'phantom' | 'solflare',
       cluster: this.config?.cluster ?? 'mainnet-beta',

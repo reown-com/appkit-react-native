@@ -25,7 +25,7 @@ describe('DeeplinkProvider', () => {
   const createProvider = () =>
     new DeeplinkProvider({
       appScheme: APP_SCHEME,
-      dappUrl: 'https://example.com',
+      appUrl: 'https://example.com',
       storage: storage.storage,
       type: 'phantom',
       cluster: 'mainnet-beta',
@@ -110,6 +110,17 @@ describe('DeeplinkProvider', () => {
       expect(pending.status).toBe('rejected');
       expect(pending.error?.message).toMatch(/request cancelled/i);
       expect(env.urlListenerCount()).toBe(0);
+    });
+  });
+
+  describe('connect request', () => {
+    it('sends the configured app_url and redirect_link', async () => {
+      track(provider.connect());
+      await flushPromises();
+
+      const params = new URLSearchParams(lastOpenedUrl().split('?')[1]);
+      expect(params.get('app_url')).toBe('https://example.com');
+      expect(params.get('redirect_link')).toBe(APP_SCHEME);
     });
   });
 

@@ -115,6 +115,10 @@ export function createFakeWallet({
     return { nonce: bs58.encode(nonce), data: bs58.encode(data) };
   };
 
+  // Appends the result to the redirect link, keeping any query it already has
+  const redirect = (params: Record<string, string>) =>
+    `${appScheme}${appScheme.includes('?') ? '&' : '?'}${new URLSearchParams(params).toString()}`;
+
   return {
     userPublicKey,
     walletEncryptionPublicKeyBs58: bs58.encode(walletKeyPair.publicKey),
@@ -128,11 +132,11 @@ export function createFakeWallet({
         dappPublicKey
       );
 
-      return `${appScheme}?${new URLSearchParams({
+      return redirect({
         [encryptionKeyFieldName]: bs58.encode(walletKeyPair.publicKey),
         nonce,
         data
-      }).toString()}`;
+      });
     },
 
     /** The redirect for an approved signing request. */
@@ -140,15 +144,12 @@ export function createFakeWallet({
       const dappPublicKey = getParams(requestUrl).get('dapp_encryption_public_key')!;
       const { nonce, data } = encrypt(result, dappPublicKey);
 
-      return `${appScheme}?${new URLSearchParams({ nonce, data }).toString()}`;
+      return redirect({ nonce, data });
     },
 
     /** The redirect for a rejected request. */
     errorReply(code = '4001', message = 'User rejected the request.') {
-      return `${appScheme}?${new URLSearchParams({
-        errorCode: code,
-        errorMessage: message
-      }).toString()}`;
+      return redirect({ errorCode: code, errorMessage: message });
     },
 
     /** The redirect for a `disconnect` request. */

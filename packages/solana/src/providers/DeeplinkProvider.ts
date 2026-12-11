@@ -388,7 +388,7 @@ export class DeeplinkProvider extends EventEmitter implements Provider {
     const cluster = params?.cluster ?? 'mainnet-beta';
     this.currentCluster = cluster;
     const connectDeeplinkParams: DeeplinkConnectParams = {
-      app_url: this.config.dappUrl,
+      app_url: this.config.appUrl,
       dapp_encryption_public_key: bs58.encode(this.dappEncryptionKeyPair.publicKey),
       redirect_link: this.config.appScheme,
       cluster

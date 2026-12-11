@@ -1,6 +1,7 @@
-import { ConstantsUtil, type WalletInfo } from '@reown/appkit-common-react-native';
+import { ConstantsUtil, type Metadata, type WalletInfo } from '@reown/appkit-common-react-native';
 import { DeeplinkConnector } from './DeeplinkConnector';
 import type { PhantomConnectorConfig } from '../types';
+import { getDeeplinkAppUrl } from '../utils/deeplinkAppUrl';
 
 const PHANTOM_BASE_URL = 'https://phantom.app/ul/v1';
 const PHANTOM_CONNECTOR_STORAGE_KEY = '@appkit/phantom-connector-data';
@@ -32,5 +33,10 @@ export class PhantomConnector extends DeeplinkConnector {
 
   protected getEncryptionKeyFieldName(): string {
     return 'phantom_encryption_public_key';
+  }
+
+  // Phantom rejects `connect` unless `app_url` shares the redirect link's origin or custom scheme
+  protected getAppUrl(_metadata: Metadata, redirectLink: string): string {
+    return getDeeplinkAppUrl(redirectLink);
   }
 }
