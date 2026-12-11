@@ -1,4 +1,5 @@
-import { Animated, type StyleProp, type ViewStyle } from 'react-native';
+import type { ComponentProps } from 'react';
+import { Animated } from 'react-native';
 import { Text } from '../../components/wui-text';
 import { useTheme } from '../../hooks/useTheme';
 import type { ColorType, IconType } from '../../utils/TypesUtil';
@@ -10,7 +11,7 @@ export interface SnackbarProps {
   message: string;
   iconColor: ColorType;
   icon: IconType | 'loading';
-  style?: StyleProp<ViewStyle>;
+  style?: ComponentProps<typeof Animated.View>['style'];
 }
 
 export function Snackbar({ message, iconColor, icon, style }: SnackbarProps) {

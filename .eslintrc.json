@@ -17,12 +17,38 @@
     "no-duplicate-imports": "error",
     "react/jsx-no-leaked-render": "error",
     "react-hooks/exhaustive-deps": "warn",
-    "no-console": ["error", { "allow": ["warn"] }],
+    "no-console": [
+      "error",
+      {
+        "allow": ["warn"]
+      }
+    ],
     "newline-before-return": "error",
     "radix": "off",
     "dot-notation": "off"
   },
   "parserOptions": {
     "requireConfigFile": false
-  }
+  },
+  "overrides": [
+    {
+      "files": ["*.ts", "*.tsx"],
+      "rules": {
+        "@typescript-eslint/no-unused-vars": [
+          "error",
+          {
+            "argsIgnorePattern": "^_",
+            "destructuredArrayIgnorePattern": "^_",
+            "caughtErrors": "none"
+          }
+        ]
+      }
+    },
+    {
+      "files": ["apps/native/tests/**"],
+      "rules": {
+        "react-hooks/rules-of-hooks": "off"
+      }
+    }
+  ]
 }

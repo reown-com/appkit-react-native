@@ -128,7 +128,7 @@ export function ConnectingView() {
 
   useEffect(() => {
     initializeConnection(true);
-    let _interval: NodeJS.Timeout;
+    let _interval: ReturnType<typeof setInterval>;
 
     // Check if the pairing expired every 10 seconds. If expired, it will create a new uri.
     if (isQr) {

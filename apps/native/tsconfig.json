@@ -1,11 +1,6 @@
 {
   "extends": "expo/tsconfig.base",
   "compilerOptions": {
-    "strict": true,
-    // The SDK packages resolve react-native from the monorepo root, which holds an older
-    // version for the SDK tests. Point every react-native import at this app's copy instead.
-    "paths": {
-      "react-native": ["./node_modules/react-native/types_generated/index.d.ts"]
-    }
+    "strict": true
   }
 }

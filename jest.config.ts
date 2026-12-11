@@ -1,7 +1,7 @@
 const path = require('path');
 
 module.exports = {
-  preset: 'react-native',
+  preset: '@react-native/jest-preset',
   // Jest 29 can't format inline snapshots with Prettier 3, so write them unformatted
   prettierPath: null,
   modulePathIgnorePatterns: ['<rootDir>/node_modules', '<rootDir>/lib/'],

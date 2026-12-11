@@ -1,3 +1,4 @@
+import type { ReactElement } from 'react';
 import type { SvgProps } from 'react-native-svg';
 
 import BrowserSvg from '../../assets/visual/Browser';
@@ -18,7 +19,7 @@ import GoogleSvg from '../../assets/visual/Google';
 import LightbulbSvg from '../../assets/visual/Lightbulb';
 import PencilSvg from '../../assets/visual/Pencil';
 
-const svgOptions: Record<VisualType, (props: SvgProps) => JSX.Element> = {
+const svgOptions: Record<VisualType, (props: SvgProps) => ReactElement> = {
   browser: BrowserSvg,
   dao: DaoSvg,
   defi: DefiSvg,

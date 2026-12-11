@@ -26,7 +26,7 @@ export interface EventsControllerState {
   timestamp: number;
   data: Event;
   pendingWalletImpressions: WalletImpressionItem[];
-  pendingImpressionTimeout?: NodeJS.Timeout;
+  pendingImpressionTimeout?: ReturnType<typeof setTimeout>;
 }
 
 // -- State --------------------------------------------- //
