@@ -1,4 +1,4 @@
-import type { Meta, StoryObj } from '@storybook/react';
+import type { Meta, StoryObj } from '@storybook/react-native-web-vite';
 
 import { Image } from '@reown/appkit-ui-react-native';
 import { walletImageSrc } from '../../utils/PresetUtils';

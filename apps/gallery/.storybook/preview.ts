@@ -1,10 +1,10 @@
 import React from 'react';
 global.React = React;
 
-import { themes } from '@storybook/theming';
+import type { Preview } from '@storybook/react-native-web-vite';
+import { themes } from 'storybook/theming';
 
-/** @type { import('@storybook/react').Preview } */
-const preview = {
+const preview: Preview = {
   parameters: {
     layout: 'centered',
     controls: {
@@ -14,21 +14,18 @@ const preview = {
       }
     },
     backgrounds: {
-      default: 'dark',
-      values: [
-        {
-          name: 'dark',
-          value: '#272A2A'
-        },
-        {
-          name: 'light',
-          value: '#EAF1F1'
-        }
-      ]
+      options: {
+        dark: { name: 'dark', value: '#272A2A' },
+        light: { name: 'light', value: '#EAF1F1' }
+      }
     },
     docs: {
       theme: themes.dark
     }
+  },
+
+  initialGlobals: {
+    backgrounds: { value: 'dark' }
   },
 
   tags: ['autodocs']

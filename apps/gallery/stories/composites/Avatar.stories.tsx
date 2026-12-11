@@ -1,4 +1,4 @@
-import type { Meta, StoryObj } from '@storybook/react';
+import type { Meta, StoryObj } from '@storybook/react-native-web-vite';
 
 import { Avatar } from '@reown/appkit-ui-react-native';
 import { avatarImageSrc } from '../../utils/PresetUtils';
