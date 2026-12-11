@@ -7,7 +7,6 @@
     "icon": "./assets/images/icon.png",
     "scheme": "appkitexpomultichain",
     "userInterfaceStyle": "automatic",
-    "newArchEnabled": true,
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.reown.appkit.expomultichain",
@@ -20,7 +19,6 @@
         "foregroundImage": "./assets/images/adaptive-icon.png",
         "backgroundColor": "#ffffff"
       },
-      "edgeToEdgeEnabled": true,
       "package": "com.reown.appkit.expomultichain"
     },
     "web": {
