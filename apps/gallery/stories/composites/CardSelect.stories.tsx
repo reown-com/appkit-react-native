@@ -1,4 +1,4 @@
-import type { Meta, StoryObj } from '@storybook/react';
+import type { Meta, StoryObj } from '@storybook/react-native-web-vite';
 
 import { CardSelect } from '@reown/appkit-ui-react-native';
 import { cardSelectOptions, walletImageSrc } from '../../utils/PresetUtils';

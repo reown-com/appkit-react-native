@@ -1,12 +1,9 @@
-import { createRef, useMemo, useState } from 'react';
-import {
-  type NativeSyntheticEvent,
-  TextInput,
-  type TextInputKeyPressEventData,
-  View
-} from 'react-native';
+import { type ComponentRef, createRef, useMemo, useState } from 'react';
+import { TextInput, type TextInputProps, View } from 'react-native';
 import { InputNumeric, type InputNumericProps } from '../wui-input-numeric';
 import styles from './styles';
+
+type TextInputKeyPressEvent = Parameters<NonNullable<TextInputProps['onKeyPress']>>[0];
 
 export interface OtpProps {
   length: number;
@@ -19,7 +16,7 @@ export function Otp({ length, style, onChangeText, autoFocus }: OtpProps) {
   const [value, setValue] = useState<string[]>([]);
 
   const refArray = useMemo(
-    () => Array.from({ length }).map(() => createRef<TextInput>()),
+    () => Array.from({ length }).map(() => createRef<ComponentRef<typeof TextInput>>()),
     [length]
   );
 
@@ -65,7 +62,7 @@ export function Otp({ length, style, onChangeText, autoFocus }: OtpProps) {
     }
   };
 
-  const onKeyPress = (e: NativeSyntheticEvent<TextInputKeyPressEventData>, index: number) => {
+  const onKeyPress = (e: TextInputKeyPressEvent, index: number) => {
     const currentValue = value[index] || '';
     const key = e.nativeEvent.key;
 

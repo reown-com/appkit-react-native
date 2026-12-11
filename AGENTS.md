@@ -2,7 +2,7 @@
 
 **AppKit React Native** is a multichain web3 SDK by Reown that connects React Native apps to crypto wallets and blockchains: wallet connections via the WalletConnect protocol plus custom connectors (Coinbase, Phantom, etc.), EVM / Solana / Bitcoin support, SIWX authentication, swaps, on-ramp, and a prebuilt themeable modal UI.
 
-Tech stack: React Native 0.72+ (example app on 0.76), TypeScript 5.2, Valtio, WalletConnect v2, ethers.js / wagmi, Solana Web3.js.
+Tech stack: React Native 0.72+ (repo dev environment and sample apps on 0.88 / React 19), TypeScript 5.9 (6.0 in `apps/native`), Valtio, WalletConnect v2, ethers.js / wagmi, Solana Web3.js.
 
 Public (consumer-facing) documentation: https://docs.reown.com/appkit/react-native/core/installation — useful for checking the documented public API when changing SDK behavior.
 

@@ -1,4 +1,4 @@
-import type { Meta, StoryObj } from '@storybook/react';
+import type { Meta, StoryObj } from '@storybook/react-native-web-vite';
 
 import { Tag } from '@reown/appkit-ui-react-native';
 import { tagOptions } from '../../utils/PresetUtils';

@@ -8,7 +8,7 @@ export interface NumericKeyboardProps {
   onKeyPress: (value: string) => void;
 }
 
-function _NumericKeyboard({ onKeyPress }: NumericKeyboardProps) {
+function NumericKeyboardComponent({ onKeyPress }: NumericKeyboardProps) {
   const Theme = useTheme();
   const keys = [
     ['1', '2', '3'],
@@ -49,7 +49,7 @@ function _NumericKeyboard({ onKeyPress }: NumericKeyboardProps) {
   );
 }
 
-export const NumericKeyboard = memo(_NumericKeyboard);
+export const NumericKeyboard = memo(NumericKeyboardComponent);
 
 const styles = StyleSheet.create({
   row: {

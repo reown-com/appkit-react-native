@@ -124,7 +124,7 @@ export const ApiController = {
   async fetchInstalledWallets() {
     // Add timeout to prevent hanging
     const controller = new AbortController();
-    let timeoutId: NodeJS.Timeout | undefined;
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
 
     try {
       const { includeWalletIds, excludeWalletIds, customWallets } = OptionsController.state;

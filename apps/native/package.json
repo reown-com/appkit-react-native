@@ -61,8 +61,5 @@
   },
   "resolutions": {
     "@walletconnect/universal-provider": "2.21.9"
-  },
-  "installConfig": {
-    "hoistingLimits": "workspaces"
   }
 }

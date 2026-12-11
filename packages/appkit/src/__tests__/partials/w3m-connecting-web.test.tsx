@@ -50,7 +50,7 @@ describe('ConnectingWeb', () => {
 
   it('leaves logging a failed connection to ConnectingView', async () => {
     const sendError = jest.spyOn(LogController, 'sendError').mockImplementation(() => {});
-    const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+    const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
     const setConnectedWallet = jest.spyOn(WcController, 'setConnectedWallet');
     const failedAttempt = Promise.reject(new Error('relay error'));
     failedAttempt.catch(() => {});

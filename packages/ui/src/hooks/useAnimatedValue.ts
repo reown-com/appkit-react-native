@@ -24,9 +24,9 @@ export function useAnimatedValue<T extends string | number>(
     }).start();
   }, [valueRef, duration]);
 
-  const animatedValue = valueRef.current.interpolate({
+  const animatedValue = valueRef.current.interpolate<T>({
     inputRange: [0, 1],
-    outputRange: [startValue, endValue] as number[] | string[]
+    outputRange: [startValue, endValue]
   });
 
   return { animatedValue, valueRef, setStartValue, setEndValue };
