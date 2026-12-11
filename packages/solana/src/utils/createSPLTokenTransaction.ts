@@ -1,14 +1,4 @@
 import {
-  TOKEN_2022_PROGRAM_ID,
-  TOKEN_PROGRAM_ID,
-  TokenAccountNotFoundError,
-  createAssociatedTokenAccountInstruction,
-  createTransferCheckedInstruction,
-  getAccount,
-  getAssociatedTokenAddressSync,
-  getMint
-} from '@solana/spl-token';
-import {
   ComputeBudgetProgram,
   Connection,
   PublicKey,
@@ -16,6 +6,16 @@ import {
   type TransactionInstruction
 } from '@solana/web3.js';
 import type { SPLTokenTransactionArgs } from '../types';
+import {
+  TOKEN_2022_PROGRAM_ID,
+  TOKEN_PROGRAM_ID,
+  TokenAccountNotFoundError,
+  createAssociatedTokenAccountInstruction,
+  createTransferCheckedInstruction,
+  getAssociatedTokenAddress,
+  getMintDecimals,
+  getTokenAccountAmount
+} from './splToken';
 
 const SPL_COMPUTE_BUDGET_CONSTANTS = {
   UNIT_PRICE_MICRO_LAMPORTS: 1000000,
@@ -60,25 +60,19 @@ export async function createSPLTokenTransaction({
 
     const programId = await getMintOwnerProgramId(connection, mintPubkey);
 
-    const mintInfo = await getMint(connection, mintPubkey, undefined, programId);
-    const decimals = mintInfo.decimals;
+    const decimals = await getMintDecimals(connection, mintPubkey, programId);
     if (decimals < 0) {
       throw new Error('Invalid token decimals');
     }
 
     const tokenAmount = Math.floor(amount * 10 ** decimals);
 
-    const fromTokenAccount = getAssociatedTokenAddressSync(
-      mintPubkey,
-      fromPubkey,
-      false,
-      programId
-    );
-    const toTokenAccount = getAssociatedTokenAddressSync(mintPubkey, toPubkey, false, programId);
+    const fromTokenAccount = getAssociatedTokenAddress(mintPubkey, fromPubkey, programId);
+    const toTokenAccount = getAssociatedTokenAddress(mintPubkey, toPubkey, programId);
 
     try {
-      const fromAccount = await getAccount(connection, fromTokenAccount, undefined, programId);
-      if (fromAccount.amount < BigInt(tokenAmount)) {
+      const fromBalance = await getTokenAccountAmount(connection, fromTokenAccount, programId);
+      if (fromBalance < BigInt(tokenAmount)) {
         throw new Error('Insufficient token balance');
       }
     } catch (error) {
@@ -90,7 +84,7 @@ export async function createSPLTokenTransaction({
 
     let shouldCreateATA = false;
     try {
-      await getAccount(connection, toTokenAccount, undefined, programId);
+      await getTokenAccountAmount(connection, toTokenAccount, programId);
     } catch (error) {
       if (error instanceof TokenAccountNotFoundError) {
         shouldCreateATA = true;
@@ -128,9 +122,8 @@ export async function createSPLTokenTransaction({
         mintPubkey,
         toTokenAccount,
         fromPubkey,
-        tokenAmount,
+        BigInt(tokenAmount),
         decimals,
-        [],
         programId
       )
     );
