@@ -1,6 +1,8 @@
 import type { StorybookConfig } from '@storybook/react-native-web-vite';
 
 const config: StorybookConfig = {
+  staticDirs: ['../public'],
+
   stories: ['../stories/**/*.stories.@(js|jsx|mjs|ts|tsx)'],
 
   addons: [
