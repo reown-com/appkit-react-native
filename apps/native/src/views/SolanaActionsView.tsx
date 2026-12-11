@@ -1,21 +1,82 @@
 import { StyleSheet } from 'react-native';
 import { Button, Text, FlexView } from '@reown/appkit-ui-react-native';
-import { useAccount, useProvider } from '@reown/appkit-react-native';
-import base58 from 'bs58';
+import { useAccount, useProvider, useWalletInfo } from '@reown/appkit-react-native';
 import {
-  Connection,
-  SystemProgram,
-  Transaction,
-  PublicKey,
-  LAMPORTS_PER_SOL
-} from '@solana/web3.js';
+  address as toAddress,
+  appendTransactionMessageInstructions,
+  compileTransaction,
+  createNoopSigner,
+  createSolanaRpc,
+  createTransactionMessage,
+  getBase58Decoder,
+  getBase64Decoder,
+  getTransactionEncoder,
+  pipe,
+  setTransactionMessageFeePayer,
+  setTransactionMessageLifetimeUsingBlockhash,
+  type Address
+} from '@solana/kit';
+import { getTransferSolInstruction } from '@solana-program/system';
 
 import { ToastUtils } from '../utils/ToastUtils';
+
+const rpc = createSolanaRpc('https://api.mainnet-beta.solana.com');
+
+type LatestBlockhash = Awaited<
+  ReturnType<ReturnType<typeof rpc.getLatestBlockhash>['send']>
+>['value'];
+
+const getLatestBlockhash = async () =>
+  (await rpc.getLatestBlockhash({ commitment: 'confirmed' }).send()).value;
+
+/**
+ * Unsigned transaction that transfers `lamports` from `sender` to `recipient`, in wire format and
+ * encoded the way the wallet expects: base64 for WalletConnect wallets, base58 for deeplink wallets
+ * (Phantom, Solflare).
+ */
+function createTransferTransaction({
+  sender,
+  recipient,
+  lamports,
+  latestBlockhash,
+  encoding
+}: {
+  sender: Address;
+  recipient: Address;
+  lamports: bigint;
+  latestBlockhash: LatestBlockhash;
+  encoding: 'base58' | 'base64';
+}) {
+  const message = pipe(
+    createTransactionMessage({ version: 'legacy' }),
+    m => setTransactionMessageFeePayer(sender, m),
+    m => setTransactionMessageLifetimeUsingBlockhash(latestBlockhash, m),
+    m =>
+      appendTransactionMessageInstructions(
+        [
+          getTransferSolInstruction({
+            source: createNoopSigner(sender),
+            destination: recipient,
+            amount: lamports
+          })
+        ],
+        m
+      )
+  );
+  const bytes = getTransactionEncoder().encode(compileTransaction(message));
+
+  return encoding === 'base64'
+    ? getBase64Decoder().decode(bytes)
+    : getBase58Decoder().decode(bytes);
+}
 
 export function SolanaActionsView() {
   const isConnected = true;
   const { address, chainId } = useAccount();
   const { provider } = useProvider();
+  const { walletInfo } = useWalletInfo();
+  // Deeplink connectors (Phantom, Solflare) report an `external` wallet
+  const encoding = walletInfo?.type === 'walletconnect' ? 'base64' : 'base58';
 
   const onSignSuccess = (data: any, title = 'Sign successful') => {
     ToastUtils.showSuccessToast(title, data);
@@ -39,7 +100,7 @@ export function SolanaActionsView() {
       }
       const encodedMessage = new TextEncoder().encode('Hello from AppKit Solana');
       const params = {
-        message: base58.encode(encodedMessage),
+        message: getBase58Decoder().decode(encodedMessage),
         pubkey: address
         // For Phantom, pubkey is not part of signMessage params directly with session
         // For other wallets, it might be needed if they don't infer from session
@@ -66,25 +127,14 @@ export function SolanaActionsView() {
 
         return;
       }
-      const connection = new Connection('https://api.mainnet-beta.solana.com', 'confirmed');
-      const recipientPubKey = new PublicKey('ComputeBudget111111111111111111111111111111');
-      const senderPubKey = new PublicKey(address);
-      const transaction = new Transaction().add(
-        SystemProgram.transfer({
-          fromPubkey: senderPubKey,
-          toPubkey: recipientPubKey,
-          lamports: 0.00001 * LAMPORTS_PER_SOL
-        })
-      );
-      transaction.feePayer = senderPubKey;
-      const { blockhash } = await connection.getLatestBlockhash();
-      transaction.recentBlockhash = blockhash;
-      const serializedTransaction = transaction.serialize({
-        requireAllSignatures: false,
-        verifySignatures: false
+      const encodedTransaction = createTransferTransaction({
+        sender: toAddress(address),
+        recipient: toAddress('ComputeBudget111111111111111111111111111111'),
+        lamports: 10_000n, // 0.00001 SOL
+        latestBlockhash: await getLatestBlockhash(),
+        encoding
       });
-      const base58EncodedTransaction = base58.encode(serializedTransaction);
-      const params = { transaction: base58EncodedTransaction };
+      const params = { transaction: encodedTransaction };
       const result = (await provider.request(
         {
           method: 'solana_signTransaction',
@@ -96,7 +146,7 @@ export function SolanaActionsView() {
         onSignSuccess(`Signature: ${result.signature}`, 'Sign Transaction successful');
       } else if (result.transaction) {
         onSignSuccess(
-          `Signed Tx (bs58): ${result.transaction.substring(0, 60)}...`,
+          `Signed Tx (${encoding}): ${result.transaction.substring(0, 60)}...`,
           'Sign Transaction successful'
         );
       } else {
@@ -122,25 +172,14 @@ export function SolanaActionsView() {
 
         return;
       }
-      const connection = new Connection('https://api.mainnet-beta.solana.com', 'confirmed');
-      const recipientPubKey = new PublicKey('ComputeBudget111111111111111111111111111111');
-      const senderPubKey = new PublicKey(address);
-      const transaction = new Transaction().add(
-        SystemProgram.transfer({
-          fromPubkey: senderPubKey,
-          toPubkey: recipientPubKey,
-          lamports: 0.00002 * LAMPORTS_PER_SOL // Slightly different amount for distinction
-        })
-      );
-      transaction.feePayer = senderPubKey;
-      const { blockhash } = await connection.getLatestBlockhash();
-      transaction.recentBlockhash = blockhash;
-      const serializedTransaction = transaction.serialize({
-        requireAllSignatures: false,
-        verifySignatures: false
+      const encodedTransaction = createTransferTransaction({
+        sender: toAddress(address),
+        recipient: toAddress('ComputeBudget111111111111111111111111111111'),
+        lamports: 20_000n, // 0.00002 SOL, slightly different amount for distinction
+        latestBlockhash: await getLatestBlockhash(),
+        encoding
       });
-      const base58EncodedTransaction = base58.encode(serializedTransaction);
-      const params = { transaction: base58EncodedTransaction };
+      const params = { transaction: encodedTransaction };
       // The result for signAndSendTransaction is typically the transaction signature
       const { signature } = (await provider.request(
         {
@@ -170,39 +209,24 @@ export function SolanaActionsView() {
 
         return;
       }
-      const connection = new Connection('https://api.mainnet-beta.solana.com', 'confirmed');
-      const senderPubKey = new PublicKey(address);
-      const recipient1PubKey = new PublicKey('ComputeBudget111111111111111111111111111111');
-      const recipient2PubKey = new PublicKey('Vote111111111111111111111111111111111111111'); // Different recipient for variety
+      const sender = toAddress(address);
+      const latestBlockhash = await getLatestBlockhash();
 
-      const { blockhash } = await connection.getLatestBlockhash();
-
-      const tx1 = new Transaction().add(
-        SystemProgram.transfer({
-          fromPubkey: senderPubKey,
-          toPubkey: recipient1PubKey,
-          lamports: 0.00003 * LAMPORTS_PER_SOL
-        })
-      );
-      tx1.feePayer = senderPubKey;
-      tx1.recentBlockhash = blockhash;
-
-      const tx2 = new Transaction().add(
-        SystemProgram.transfer({
-          fromPubkey: senderPubKey,
-          toPubkey: recipient2PubKey,
-          lamports: 0.00004 * LAMPORTS_PER_SOL
-        })
-      );
-      tx2.feePayer = senderPubKey;
-      tx2.recentBlockhash = blockhash;
-
-      const serializedTx1 = base58.encode(
-        tx1.serialize({ requireAllSignatures: false, verifySignatures: false })
-      );
-      const serializedTx2 = base58.encode(
-        tx2.serialize({ requireAllSignatures: false, verifySignatures: false })
-      );
+      const serializedTx1 = createTransferTransaction({
+        sender,
+        recipient: toAddress('ComputeBudget111111111111111111111111111111'),
+        lamports: 30_000n, // 0.00003 SOL
+        latestBlockhash,
+        encoding
+      });
+      const serializedTx2 = createTransferTransaction({
+        sender,
+        // Different recipient for variety
+        recipient: toAddress('Vote111111111111111111111111111111111111111'),
+        lamports: 40_000n, // 0.00004 SOL
+        latestBlockhash,
+        encoding
+      });
 
       const params = { transactions: [serializedTx1, serializedTx2] };
 
@@ -219,7 +243,7 @@ export function SolanaActionsView() {
         onSignSuccess(
           `Signed ${
             result.transactions.length
-          } Txs (bs58): Tx1: ${result.transactions[0]?.substring(0, 30)}...`,
+          } Txs (${encoding}): Tx1: ${result.transactions[0]?.substring(0, 30)}...`,
           'Sign All Txs successful'
         );
       } else if (result.signatures) {

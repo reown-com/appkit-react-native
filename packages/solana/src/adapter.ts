@@ -7,10 +7,24 @@ import {
   type GetBalanceResponse
 } from '@reown/appkit-common-react-native';
 import { getSolanaNativeBalance, getSolanaTokenBalance } from './helpers';
-import { Connection, Transaction, VersionedTransaction } from '@solana/web3.js';
-import base58 from 'bs58';
+import {
+  assertIsFullySignedTransaction,
+  createSolanaRpc,
+  getBase58Decoder,
+  getBase58Encoder,
+  getBase64Decoder,
+  getBase64Encoder,
+  getBase64EncodedWireTransaction
+} from '@solana/kit';
+import { toBytes } from './utils/bytes';
 import { createSendTransaction } from './utils/createSendTransaction';
 import { createSPLTokenTransaction } from './utils/createSPLTokenTransaction';
+import {
+  fromSignedWireBytes,
+  toWireBytes,
+  withFeePayerSignature,
+  type SignableTransaction
+} from './utils/signableTransaction';
 
 export interface SolanaTransactionData {
   fromAddress: string;
@@ -77,7 +91,12 @@ export class SolanaAdapter extends SolanaBaseAdapter {
     }
   }
 
-  async signTransaction<T extends Transaction | VersionedTransaction>(
+  /**
+   * Asks the connected wallet to sign `transaction` and returns the same kind of object, signed.
+   * Accepts `Transaction`/`VersionedTransaction` from `@solana/web3.js`, a compiled `@solana/kit`
+   * transaction, or the transaction's wire-format bytes.
+   */
+  async signTransaction<T extends SignableTransaction>(
     transaction: T,
     network?: AppKitNetwork
   ): Promise<T> {
@@ -95,70 +114,48 @@ export class SolanaAdapter extends SolanaBaseAdapter {
     }
 
     try {
-      // Check if this is a deeplink provider (Phantom/Solflare)
+      // Deeplink providers (Phantom/Solflare) expect base58; WalletConnect wallets expect base64
       const isDeeplinkProvider =
         this.connector.type === 'phantom' || this.connector.type === 'solflare';
-
-      // Serialize transaction based on provider type
-      let serializedTransaction: string;
-      if (isDeeplinkProvider) {
-        // Deeplink providers (Phantom/Solflare) expect base58
-        const transactionBytes = new Uint8Array(transaction.serialize({ verifySignatures: false }));
-        serializedTransaction = base58.encode(transactionBytes);
-      } else {
-        // WalletConnect providers expect base64 (following WalletConnect standard)
-        serializedTransaction = Buffer.from(
-          new Uint8Array(transaction.serialize({ verifySignatures: false }))
-        ).toString('base64');
-      }
+      const encode = (bytes: Uint8Array) =>
+        isDeeplinkProvider ? getBase58Decoder().decode(bytes) : getBase64Decoder().decode(bytes);
+      const decode = (value: string) =>
+        toBytes(
+          isDeeplinkProvider ? getBase58Encoder().encode(value) : getBase64Encoder().encode(value)
+        );
 
       const result = (await provider.request(
         {
           method: 'solana_signTransaction',
           params: {
-            transaction: serializedTransaction,
+            transaction: encode(toWireBytes(transaction)),
             pubkey: this.getAccounts()?.[0]?.split(':')[2] || ''
           }
         },
         network.caipNetworkId
       )) as { signature?: string; transaction?: string };
 
-      // Handle different response formats
+      // Old RPC response format: only the signature, to add to the transaction
       if ('signature' in result && result.signature) {
-        // Old RPC response format - add signature to transaction
-        const decoded = base58.decode(result.signature);
-        if (transaction instanceof Transaction && transaction.feePayer) {
-          transaction.addSignature(
-            transaction.feePayer,
-            Buffer.from(decoded) as Buffer & Uint8Array
+        const signature = toBytes(getBase58Encoder().encode(result.signature));
+
+        return withFeePayerSignature(transaction, signature);
+      }
+
+      // New response format: the signed transaction
+      if ('transaction' in result && result.transaction) {
+        let signedBytes: Uint8Array;
+        try {
+          signedBytes = decode(result.transaction);
+        } catch (error) {
+          throw new Error(
+            isDeeplinkProvider
+              ? 'Failed to decode base58 transaction from deeplink provider'
+              : 'Failed to decode base64 transaction'
           );
         }
 
-        return transaction;
-      }
-
-      if ('transaction' in result && result.transaction) {
-        // New response format - deserialize the signed transaction
-        let decodedTransaction: Buffer;
-
-        if (isDeeplinkProvider) {
-          // Deeplink providers return base58 encoded transactions
-          try {
-            const decodedBytes = base58.decode(result.transaction);
-            decodedTransaction = Buffer.from(decodedBytes);
-          } catch (error) {
-            throw new Error('Failed to decode base58 transaction from deeplink provider');
-          }
-        } else {
-          // WalletConnect providers return base64 encoded transactions
-          decodedTransaction = Buffer.from(result.transaction, 'base64');
-        }
-
-        if (transaction instanceof VersionedTransaction) {
-          return VersionedTransaction.deserialize(new Uint8Array(decodedTransaction)) as T;
-        }
-
-        return Transaction.from(decodedTransaction) as T;
+        return fromSignedWireBytes(transaction, signedBytes);
       }
 
       throw new Error('SolanaAdapter:signTransaction - invalid response format');
@@ -208,19 +205,18 @@ export class SolanaAdapter extends SolanaBaseAdapter {
         throw new Error('SolanaAdapter:sendTransaction - no RPC URL available');
       }
 
-      // Create connection
-      const connection = new Connection(connectionRpcUrl, 'confirmed');
+      const rpc = createSolanaRpc(connectionRpcUrl);
 
       const transaction = tokenMint
         ? await createSPLTokenTransaction({
-            connection,
+            rpc,
             fromAddress,
             toAddress,
             amount,
             tokenMint
           })
         : await createSendTransaction({
-            connection,
+            rpc,
             fromAddress,
             toAddress,
             amount
@@ -228,12 +224,16 @@ export class SolanaAdapter extends SolanaBaseAdapter {
 
       // Sign the transaction
       const signedTransaction = await this.signTransaction(transaction, network);
+      assertIsFullySignedTransaction(signedTransaction);
 
       // Send the signed transaction
-      const signature = await connection.sendRawTransaction(signedTransaction.serialize(), {
-        skipPreflight: false,
-        preflightCommitment: 'confirmed'
-      });
+      const signature = await rpc
+        .sendTransaction(getBase64EncodedWireTransaction(signedTransaction), {
+          encoding: 'base64',
+          skipPreflight: false,
+          preflightCommitment: 'confirmed'
+        })
+        .send();
 
       if (!signature) {
         throw new Error('SolanaAdapter:sendTransaction - no signature returned');
@@ -263,7 +263,7 @@ export class SolanaAdapter extends SolanaBaseAdapter {
 
       const encodedMessage = new TextEncoder().encode(message);
       const params = {
-        message: base58.encode(encodedMessage),
+        message: getBase58Decoder().decode(encodedMessage),
         pubkey: address
         // For Phantom, pubkey is not part of signMessage params directly with session
         // For other wallets, it might be needed if they don't infer from session
