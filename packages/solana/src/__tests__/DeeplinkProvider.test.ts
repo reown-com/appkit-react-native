@@ -30,7 +30,7 @@ describe('DeeplinkProvider', () => {
       type: 'phantom',
       cluster: 'mainnet-beta',
       dappEncryptionKeyPair: nacl.box.keyPair(),
-      baseUrl: 'https://phantom.app/ul/v1',
+      baseUrl: 'https://phantom.com/ul/v1',
       encryptionKeyFieldName: 'phantom_encryption_public_key'
     });
 

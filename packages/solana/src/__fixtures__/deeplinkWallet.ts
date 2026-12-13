@@ -161,7 +161,7 @@ export function createFakeWallet({
 
 export type FakeWallet = ReturnType<typeof createFakeWallet>;
 
-/** Method of a wallet deep link, e.g. `connect` for `https://phantom.app/ul/v1/connect?...`. */
+/** Method of a wallet deep link, e.g. `connect` for `https://phantom.com/ul/v1/connect?...`. */
 export function getDeeplinkMethod(url: string) {
   return url.split('?')[0]!.split('/').pop();
 }
