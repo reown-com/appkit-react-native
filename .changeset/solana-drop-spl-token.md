@@ -15,6 +15,6 @@ fix(solana): drop the `@solana/spl-token` dependency
 The Solana adapter used `@solana/spl-token` only to build SPL token transfers. That
 package pulls in `@solana/buffer-layout-utils` and `bigint-buffer`, a native module
 with an unpatched vulnerability that also makes package managers fetch `node-gyp` and
-its build tooling. The adapter now builds the associated token account address, the
-create-account instruction and the `TransferChecked` instruction itself with
-`@solana/web3.js`, producing the same transaction as before.
+its build tooling. The adapter now derives the associated token account address itself and
+builds the create-account and `TransferChecked` instructions with `@solana/kit` and
+`@solana-program/token`, producing the same transaction as before.
