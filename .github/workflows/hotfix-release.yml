@@ -6,6 +6,9 @@ name: Hotfix Release
 # main releases go through changesets.yml.
 
 on:
+  # TEMPORARY: dry-run test before merge, remove before merging.
+  push:
+    branches: [claude/changesets-pr-appkit-fe9570]
   workflow_dispatch:
     inputs:
       branch:
@@ -38,8 +41,8 @@ jobs:
       contents: write
       id-token: write
     env:
-      BRANCH: ${{ inputs.branch }}
-      DIST_TAG: ${{ inputs.dist-tag }}
+      BRANCH: ${{ inputs.branch || 'release/test-hotfix-dry-run' }}
+      DIST_TAG: ${{ inputs.dist-tag || 'latest' }}
       # Publish only from an explicit dispatch with dry-run off, never from any other trigger.
       PUBLISH: ${{ github.event_name == 'workflow_dispatch' && inputs.dry-run == false }}
 
