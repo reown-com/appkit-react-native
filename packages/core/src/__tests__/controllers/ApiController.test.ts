@@ -109,6 +109,30 @@ describe('ApiController', () => {
       expect(ApiController.state.installed.map(({ id }) => id)).toEqual(['w1', 'custom-a']);
     });
 
+    it('should use one getInstalledApps call for API wallets and one for custom wallets', async () => {
+      const installed = new Set(['w1', 'w40', 'custom-b']);
+      const getInstalledApps = jest.fn(async (ids: string[]) =>
+        ids.filter(id => installed.has(id))
+      );
+      const isAppInstalled = jest.fn();
+      globalAny.Application = { getInstalledApps, isAppInstalled };
+      OptionsController.setCustomWallets([
+        { id: 'custom-a', name: 'Custom A', ios_schema: 'custom-a://' },
+        { id: 'custom-b', name: 'Custom B', ios_schema: 'custom-b://' }
+      ] as unknown as CustomWallet[]);
+      const getSpy = mockApi(createDataWallets(60));
+
+      await ApiController.fetchInstalledWallets();
+
+      expect(getInstalledApps).toHaveBeenCalledTimes(2);
+      expect(getInstalledApps.mock.calls[0]?.[0]).toHaveLength(60);
+      expect(getInstalledApps.mock.calls[1]?.[0]).toEqual(['custom-a', 'custom-b']);
+      expect(isAppInstalled).not.toHaveBeenCalled();
+      const walletsCall = getSpy.mock.calls.find(([args]) => args.path === '/getWallets');
+      expect(walletsCall?.[0].params?.['include']).toBe('w1,w40');
+      expect(ApiController.state.installed.map(({ id }) => id)).toEqual(['w1', 'w40', 'custom-b']);
+    });
+
     it('should not request /getWallets when nothing is installed', async () => {
       globalAny.Application = { isAppInstalled: jest.fn().mockResolvedValue(false) };
       const getSpy = mockApi(createDataWallets(3));
