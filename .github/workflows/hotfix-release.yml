@@ -1,0 +1,105 @@
+name: Hotfix Release
+
+# Publishes a hotfix from a release/* branch cut from a release tag.
+# Run it manually on that branch. main releases go through changesets.yml.
+
+on:
+  workflow_dispatch:
+    inputs:
+      dist-tag:
+        description: 'npm dist-tag: "latest" only if this branch is the newest published line, otherwise one for the line (e.g. v2-0)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  hotfix-release:
+    name: Publish hotfix
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      id-token: write
+
+    steps:
+      - name: Check branch and dist-tag
+        env:
+          DIST_TAG: ${{ inputs.dist-tag }}
+        run: |
+          if [[ "$GITHUB_REF" != refs/heads/release/* ]]; then
+            echo "::error::Run this workflow on a release/* branch, not $GITHUB_REF"
+            exit 1
+          fi
+          if [[ ! "$DIST_TAG" =~ ^[a-z][a-z0-9-]*$ ]]; then
+            echo "::error::Invalid dist-tag '$DIST_TAG' (lowercase letters, digits and dashes, starting with a letter)"
+            exit 1
+          fi
+
+      - name: Checkout Repo
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Environment
+        uses: ./.github/actions/setup
+
+      - name: Check changesets
+        run: |
+          if [ -f .changeset/pre.json ]; then
+            echo "::error::The branch is in changesets pre mode; exit it before a hotfix"
+            exit 1
+          fi
+          if [ -z "$(find .changeset -name '*.md' ! -name 'README.md')" ]; then
+            echo "::error::No changesets on this branch; add one for the fix"
+            exit 1
+          fi
+
+      - name: Configure Git User
+        run: |
+          git config user.name "GitHub Actions Bot"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+      - name: Version Packages
+        run: yarn run changeset:version
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and Test
+        run: yarn run changeset:prepublish:ci
+
+      - name: Commit Version Changes
+        run: |
+          git add -A
+          git commit -m "chore: version packages for hotfix"
+
+      - name: Publish to NPM
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+          DIST_TAG: ${{ inputs.dist-tag }}
+        run: |
+          npm config set "//registry.npmjs.org/:_authToken" "$NPM_TOKEN"
+          yarn changeset publish --tag "$DIST_TAG"
+
+      - name: Push Commit and Tags
+        run: |
+          git push origin "HEAD:$GITHUB_REF_NAME"
+          git push origin --tags
+
+      - name: Create GitHub Releases
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DIST_TAG: ${{ inputs.dist-tag }}
+        run: |
+          for tag in $(git tag --points-at HEAD); do
+            latest=false
+            if [ "$DIST_TAG" = "latest" ] && [[ "$tag" == @reown/appkit-react-native@* ]]; then latest=true; fi
+            gh release create "$tag" --verify-tag --title "$tag" \
+              --notes "Hotfix published to npm with the \`$DIST_TAG\` dist-tag." \
+              --latest="$latest"
+          done

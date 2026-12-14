@@ -58,7 +58,14 @@ Rules:
 
 - `main` is the only long-lived branch: branch from it and open PRs against it.
 - Every merge to `main` updates the open `chore: version packages` PR (from `changeset-release/main`) and publishes a `canary` to npm. Merging that PR publishes the release.
-- Each release gets a git tag and a GitHub Release per package (e.g. `@reown/appkit-react-native@2.0.6`). To hotfix an older version, branch from its tag (e.g. `release/2.0.x`), add a changeset and publish from that branch.
+- Each release gets a git tag and a GitHub Release per package (e.g. `@reown/appkit-react-native@2.0.6`).
+
+### Hotfixes
+
+- If `main` can be released, fix it there and merge the version PR like any release.
+- Otherwise, branch `release/<major>.<minor>.x` from the release tag, merge the fix (with its changeset) into it, then run the **Hotfix Release** workflow (`.github/workflows/hotfix-release.yml`) on that branch. It versions, tests, publishes and pushes the version commit and tags.
+- Its `dist-tag` input is `latest` only when the branch is the newest published line; otherwise use a tag for the line (e.g. `v2-0`), or npm `latest` moves back to the old version.
+- Bring the fix back to `main`: merge the whole release branch when you published with `latest` (so `main` has the bumped versions and changelogs), or cherry-pick the fix when it was an older line.
 
 ## Dependency updates / Dependabot
 
