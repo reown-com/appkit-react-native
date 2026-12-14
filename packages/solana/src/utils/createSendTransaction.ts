@@ -1,13 +1,21 @@
 import {
-  type Connection,
-  LAMPORTS_PER_SOL,
-  PublicKey,
-  SystemProgram,
-  Transaction
-} from '@solana/web3.js';
+  address,
+  appendTransactionMessageInstructions,
+  compileTransaction,
+  createNoopSigner,
+  createTransactionMessage,
+  pipe,
+  setTransactionMessageFeePayer,
+  setTransactionMessageLifetimeUsingBlockhash,
+  type Transaction
+} from '@solana/kit';
+import { getTransferSolInstruction } from '@solana-program/system';
+import type { SolanaRpc } from '../types';
+
+const LAMPORTS_PER_SOL = 1_000_000_000;
 
 type SendTransactionArgs = {
-  connection: Connection;
+  rpc: SolanaRpc;
   fromAddress: string;
   toAddress: string;
   amount: number;
@@ -17,25 +25,32 @@ export async function createSendTransaction({
   fromAddress,
   toAddress,
   amount,
-  connection
+  rpc
 }: SendTransactionArgs): Promise<Transaction> {
-  const fromPubkey = new PublicKey(fromAddress);
-  const toPubkey = new PublicKey(toAddress);
-  const lamports = Math.floor(amount * LAMPORTS_PER_SOL);
+  const from = address(fromAddress);
+  const lamports = BigInt(Math.floor(amount * LAMPORTS_PER_SOL));
 
-  const { blockhash } = await connection.getLatestBlockhash();
+  const { value: latestBlockhash } = await rpc
+    .getLatestBlockhash({ commitment: 'confirmed' })
+    .send();
 
-  const instructions = [
-    SystemProgram.transfer({
-      fromPubkey,
-      toPubkey,
-      lamports
-    })
-  ];
+  const message = pipe(
+    createTransactionMessage({ version: 'legacy' }),
+    m => setTransactionMessageFeePayer(from, m),
+    m => setTransactionMessageLifetimeUsingBlockhash(latestBlockhash, m),
+    m =>
+      appendTransactionMessageInstructions(
+        [
+          getTransferSolInstruction({
+            // The wallet signs; a no-op signer only marks the sender as a signer account
+            source: createNoopSigner(from),
+            destination: address(toAddress),
+            amount: lamports
+          })
+        ],
+        m
+      )
+  );
 
-  const transaction = new Transaction().add(...instructions);
-  transaction.feePayer = fromPubkey;
-  transaction.recentBlockhash = blockhash;
-
-  return transaction;
+  return compileTransaction(message);
 }

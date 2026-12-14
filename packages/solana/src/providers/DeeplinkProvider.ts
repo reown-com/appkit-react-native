@@ -1,7 +1,6 @@
 import { AppState, Linking } from 'react-native';
 import nacl from 'tweetnacl';
 import bs58 from 'bs58';
-import { Buffer } from 'buffer';
 import type {
   Provider,
   RequestArguments,
@@ -272,7 +271,7 @@ export class DeeplinkProvider extends EventEmitter implements Provider {
     }
     try {
       const nonce = nacl.randomBytes(nacl.box.nonceLength);
-      const payloadBytes = Buffer.from(JSON.stringify(payload), 'utf8');
+      const payloadBytes = new TextEncoder().encode(JSON.stringify(payload));
       let encryptedPayload: Uint8Array | null;
       if (this.sharedKey) {
         encryptedPayload = nacl.box.after(payloadBytes, nonce, this.sharedKey);
@@ -322,7 +321,7 @@ export class DeeplinkProvider extends EventEmitter implements Provider {
         return null;
       }
 
-      return JSON.parse(Buffer.from(decryptedPayloadBytes).toString('utf8')) as T;
+      return JSON.parse(new TextDecoder().decode(decryptedPayloadBytes)) as T;
     } catch (error) {
       console.warn(`${this.config.type} provider: Failed to decrypt payload.`, error);
 
@@ -581,7 +580,7 @@ export class DeeplinkProvider extends EventEmitter implements Provider {
             bs58.decode(typedParams.message);
             messageBs58 = typedParams.message;
           } catch (e) {
-            messageBs58 = bs58.encode(Buffer.from(typedParams.message));
+            messageBs58 = bs58.encode(new TextEncoder().encode(typedParams.message));
           }
         } else {
           throw new Error(
