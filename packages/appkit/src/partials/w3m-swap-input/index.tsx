@@ -1,5 +1,4 @@
 import { type ComponentRef, useRef } from 'react';
-import type BigNumber from 'bignumber.js';
 import { TextInput, type StyleProp, type ViewStyle } from 'react-native';
 import {
   FlexView,
@@ -13,6 +12,8 @@ import {
 
 import styles from './styles';
 import { NumberUtil, type SwapTokenWithBalance } from '@reown/appkit-common-react-native';
+
+type BigNumber = ReturnType<typeof NumberUtil.bigNumber>;
 
 export interface SwapInputProps {
   token?: SwapTokenWithBalance;

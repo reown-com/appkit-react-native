@@ -14,7 +14,8 @@
   },
   "dependencies": {
     "bignumber.js": "9.1.2",
-    "dayjs": "1.11.10"
+    "dayjs": "1.11.10",
+    "events": "3.3.0"
   },
   "peerDependencies": {
     "react": ">=18",
