@@ -59,6 +59,17 @@ jobs:
           ref: ${{ inputs.branch }}
           fetch-depth: 0
 
+      # Scripts come from the workflow's own commit: older release tags don't have them.
+      - name: Checkout Workflow Scripts
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: workflow-src
+          sparse-checkout: .github/scripts
+
+      - name: Move Workflow Scripts Out of the Repo
+        run: mv workflow-src "$RUNNER_TEMP/workflow-src"
+
       - name: Setup Environment
         uses: ./.github/actions/setup
 
@@ -126,6 +137,9 @@ jobs:
         run: |
           echo "Dry run: nothing was published or pushed. Version commit:"
           git show --stat HEAD
+          version=$(node -p "require('./packages/appkit/package.json').version")
+          echo "Release notes for @reown/appkit-react-native@$version:"
+          node "$RUNNER_TEMP/workflow-src/.github/scripts/changelog-entry.js" @reown/appkit-react-native "$version"
 
       - name: Publish to NPM
         if: ${{ !inputs.dry-run }}
@@ -153,7 +167,9 @@ jobs:
           for tag in $(git tag --points-at HEAD); do
             latest=false
             if [ "$DIST_TAG" = "latest" ] && [[ "$tag" == @reown/appkit-react-native@* ]]; then latest=true; fi
+            notes="$RUNNER_TEMP/release-notes.md"
+            node "$RUNNER_TEMP/workflow-src/.github/scripts/changelog-entry.js" "${tag%@*}" "${tag##*@}" > "$notes"
             gh release create "$tag" --verify-tag --title "$tag" \
-              --notes "Hotfix published to npm with the \`$DIST_TAG\` dist-tag." \
+              --notes-file "$notes" \
               --latest="$latest"
           done
