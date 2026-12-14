@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 function useTimeout(delay: number) {
   const timeLeftRef = useRef(delay);
   const [timeLeft, setTimeLeft] = useState(delay);
-  const interval = useRef<NodeJS.Timer>();
+  const interval = useRef<ReturnType<typeof setInterval>>(undefined);
 
   const startTimer = useCallback((newDelay: number) => {
     timeLeftRef.current = newDelay;

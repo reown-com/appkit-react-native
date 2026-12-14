@@ -1,13 +1,10 @@
+import { resetControllers } from '@shared-jest-setup';
 import { RouterController } from '../../index';
 
 // -- Tests --------------------------------------------------------------------
 describe('RouterController', () => {
-  it('should have valid default state', () => {
-    expect(RouterController.state).toEqual({
-      view: 'Connect',
-      history: ['Connect'],
-      navigationDirection: 'none'
-    });
+  afterEach(() => {
+    resetControllers();
   });
 
   it('should update state correctly on push()', () => {
@@ -21,6 +18,7 @@ describe('RouterController', () => {
 
   it('should not update state when push() is called with the same view', () => {
     RouterController.push('Account');
+    RouterController.push('Account');
     expect(RouterController.state).toEqual({
       view: 'Account',
       history: ['Connect', 'Account'],
@@ -29,6 +27,7 @@ describe('RouterController', () => {
   });
 
   it('should update state correctly on goBack()', () => {
+    RouterController.push('Account');
     RouterController.goBack();
     expect(RouterController.state).toEqual({
       view: 'Connect',
@@ -42,7 +41,7 @@ describe('RouterController', () => {
     expect(RouterController.state).toEqual({
       view: 'Connect',
       history: ['Connect'],
-      navigationDirection: 'backward'
+      navigationDirection: 'none'
     });
   });
 
@@ -56,6 +55,7 @@ describe('RouterController', () => {
   });
 
   it('should update state correctly on replace()', () => {
+    RouterController.reset('Account');
     RouterController.push('Connect');
     RouterController.replace('Networks');
     expect(RouterController.state).toEqual({
@@ -66,12 +66,13 @@ describe('RouterController', () => {
   });
 
   it('should update state correctly on push() with data', () => {
+    RouterController.reset('Account');
     RouterController.push('WalletConnect', {
       wallet: { id: 'test', name: 'TestWallet' }
     });
     expect(RouterController.state).toEqual({
       view: 'WalletConnect',
-      history: ['Account', 'Networks', 'WalletConnect'],
+      history: ['Account', 'WalletConnect'],
       navigationDirection: 'forward',
       data: {
         wallet: { id: 'test', name: 'TestWallet' }

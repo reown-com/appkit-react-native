@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { type ComponentRef, useRef } from 'react';
 import type BigNumber from 'bignumber.js';
 import { TextInput, type StyleProp, type ViewStyle } from 'react-native';
 import {
@@ -48,7 +48,7 @@ export function SwapInput({
   testID
 }: SwapInputProps) {
   const Theme = useTheme();
-  const valueInputRef = useRef<TextInput | null>(null);
+  const valueInputRef = useRef<ComponentRef<typeof TextInput>>(null);
   const isMarketValueGreaterThanZero =
     !!marketValue && NumberUtil.bigNumber(marketValue).isGreaterThan('0');
   const maxAmount = UiUtil.formatNumberToLocalString(token?.quantity?.numeric, 3);

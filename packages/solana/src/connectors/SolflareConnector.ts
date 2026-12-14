@@ -1,4 +1,4 @@
-import { ConstantsUtil, type WalletInfo } from '@reown/appkit-common-react-native';
+import { ConstantsUtil, type Metadata, type WalletInfo } from '@reown/appkit-common-react-native';
 import { DeeplinkConnector } from './DeeplinkConnector';
 import type { SolflareConnectorConfig } from '../types';
 
@@ -32,5 +32,10 @@ export class SolflareConnector extends DeeplinkConnector {
 
   protected getEncryptionKeyFieldName(): string {
     return 'solflare_encryption_public_key';
+  }
+
+  // Solflare reads the app's title and icon from `app_url` and doesn't match it to the redirect link
+  protected getAppUrl(metadata: Metadata): string {
+    return metadata.url;
   }
 }

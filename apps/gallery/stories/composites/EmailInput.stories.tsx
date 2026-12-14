@@ -1,6 +1,4 @@
-/* eslint-disable react-native/no-inline-styles */
-
-import type { Meta, StoryObj } from '@storybook/react';
+import type { Meta, StoryObj } from '@storybook/react-native-web-vite';
 
 import { EmailInput } from '@reown/appkit-ui-react-native';
 import { GalleryContainer } from '../../components/GalleryContainer';
@@ -23,7 +21,7 @@ type Story = StoryObj<typeof EmailInput>;
 export const Default: Story = {
   render: args => (
     <GalleryContainer width={350}>
-      <EmailInput errorMessage={args.errorMessage} inputStyle={{ outlineStyle: 'none' }} />
+      <EmailInput errorMessage={args.errorMessage} />
     </GalleryContainer>
   )
 };

@@ -1,6 +1,4 @@
-/* eslint-disable react-native/no-inline-styles */
-
-import type { Meta, StoryObj } from '@storybook/react';
+import type { Meta, StoryObj } from '@storybook/react-native-web-vite';
 
 import { InputText } from '@reown/appkit-ui-react-native';
 import { GalleryContainer } from '../../components/GalleryContainer';
@@ -44,7 +42,6 @@ export const Default: Story = {
         placeholder={args.placeholder}
         size={args.size}
         disabled={args.disabled}
-        inputStyle={{ outlineStyle: 'none' }}
       />
     </GalleryContainer>
   )

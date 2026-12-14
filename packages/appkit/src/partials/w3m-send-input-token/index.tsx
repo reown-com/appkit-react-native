@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { type ComponentRef, useRef, useState } from 'react';
 import { TextInput, type StyleProp, type ViewStyle } from 'react-native';
 import {
   FlexView,
@@ -32,7 +32,7 @@ export function SendInputToken({
   testID
 }: SendInputTokenProps) {
   const Theme = useTheme();
-  const valueInputRef = useRef<TextInput | null>(null);
+  const valueInputRef = useRef<ComponentRef<typeof TextInput>>(null);
   const [inputValue, setInputValue] = useState<string | undefined>(sendTokenAmount?.toString());
   const sendValue = getSendValue(token, sendTokenAmount);
   const maxAmount = getMaxAmount(token);

@@ -61,9 +61,9 @@ maestro test .maestro/basic-smoke-test.yaml
 maestro test .maestro/
 ```
 
-## CI/CD Integration
+## CI
 
-The tests are integrated into the GitHub Actions workflow and run automatically on every PR.
+No CI workflow runs these flows. Run them locally with the commands above.
 
 ## Updating Tests
 

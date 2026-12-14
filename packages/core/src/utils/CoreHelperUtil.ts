@@ -21,12 +21,66 @@ import { ConstantsUtil } from './ConstantsUtil';
 import { OptionsController } from '../controllers/OptionsController';
 
 // -- Helpers -----------------------------------------------------------------
+/**
+ * Returns the bare scheme of an iOS deep link: `phantom://` -> `phantom`.
+ */
+function getIosScheme(deepLink?: string): string | undefined {
+  const scheme = deepLink?.split(':')[0]?.trim();
+
+  return scheme || undefined;
+}
+
+/**
+ * Prefer the native `isAppInstalled` from `@walletconnect/react-native-compat` (available on iOS
+ * since 2.10.5). It resolves a boolean, while `Linking.canOpenURL` rejects for every scheme not
+ * listed in `LSApplicationQueriesSchemes`, and each rejection symbolicates a native stack on the
+ * JS thread. Falls back to `Linking.canOpenURL` when compat's native module is not linked
+ * (e.g. Expo Go, where `global.Application` may be `expo-application`).
+ */
 async function isAppInstalledIos(deepLink?: string): Promise<boolean> {
   try {
-    return deepLink ? Linking.canOpenURL(deepLink) : Promise.resolve(false);
+    const scheme = getIosScheme(deepLink);
+    if (!deepLink || !scheme) {
+      return false;
+    }
+
+    //@ts-ignore
+    if (typeof global?.Application?.isAppInstalled === 'function') {
+      //@ts-ignore
+      return Boolean(await global.Application.isAppInstalled(scheme));
+    }
+
+    // canOpenURL needs a URL, so a bare scheme like `zerion` becomes `zerion://`
+    return await Linking.canOpenURL(deepLink.includes('://') ? deepLink : `${scheme}://`);
   } catch (error) {
-    return Promise.resolve(false);
+    return false;
   }
+}
+
+/**
+ * Returns the id the platform checks for a wallet: the bare iOS scheme or the Android package name.
+ */
+function getPlatformAppId(wallet: DataWallet): string | undefined {
+  if (Platform.OS === 'ios') {
+    return getIosScheme(wallet.ios_schema);
+  }
+
+  if (Platform.OS === 'android') {
+    return wallet.android_app_id?.trim() || undefined;
+  }
+
+  return undefined;
+}
+
+/**
+ * Batch lookup from `@walletconnect/react-native-compat` (>= 2.26.2). It is only set when compat's
+ * native module provides it, so older compat versions and `expo-application` don't have it.
+ */
+function getInstalledAppsFn(): ((ids: string[]) => Promise<unknown>) | undefined {
+  //@ts-ignore
+  const fn = global?.Application?.getInstalledApps;
+
+  return typeof fn === 'function' ? fn : undefined;
 }
 
 async function isAppInstalledAndroid(packageName?: string): Promise<boolean> {
@@ -144,11 +198,18 @@ export const CoreHelperUtil = {
       safeAppUrl = `${safeAppUrl}/`;
     }
     const encodedWcUrl = encodeURIComponent(wcUri);
+    let redirect = `${safeAppUrl}wc?uri=${encodedWcUrl}`;
+
+    if (provider) {
+      redirect = `${redirect}&provider=${encodeURIComponent(provider)}`;
+      const projectId = OptionsController.state.projectId.trim();
+      if (projectId) {
+        redirect = `${redirect}&projectId=${encodeURIComponent(projectId)}`;
+      }
+    }
 
     return {
-      redirect: provider
-        ? `${safeAppUrl}wc?uri=${encodedWcUrl}&provider=${provider}`
-        : `${safeAppUrl}wc?uri=${encodedWcUrl}`,
+      redirect,
       href: safeAppUrl
     };
   },
@@ -287,6 +348,68 @@ export const CoreHelperUtil = {
     }
 
     return isInstalled;
+  },
+
+  /**
+   * Checks wallets in batches, yielding the JS thread between batches so a long list
+   * doesn't block it in a single chunk.
+   */
+  async checkInstalledInBatches(
+    wallets: DataWallet[] = [],
+    batchSize: number = ConstantsUtil.INSTALLED_CHECK_BATCH_SIZE
+  ): Promise<{ id: string; isInstalled: boolean }[]> {
+    const results: { id: string; isInstalled: boolean }[] = [];
+
+    for (let i = 0; i < wallets.length; i += batchSize) {
+      if (i > 0) {
+        await new Promise(resolve => setTimeout(resolve, 0));
+      }
+
+      const batch = wallets.slice(i, i + batchSize);
+      const batchResults = await Promise.all(
+        batch.map(async wallet => ({
+          id: wallet.id,
+          isInstalled: await CoreHelperUtil.checkInstalled(wallet)
+        }))
+      );
+      results.push(...batchResults);
+    }
+
+    return results;
+  },
+
+  /**
+   * Checks which wallets are installed with a single native call when compat provides
+   * `getInstalledApps`, instead of one `isAppInstalled` call per wallet. Falls back to
+   * `checkInstalledInBatches` when it isn't available, rejects or returns something unexpected.
+   */
+  async checkInstalledWallets(
+    wallets: DataWallet[] = []
+  ): Promise<{ id: string; isInstalled: boolean }[]> {
+    const getInstalledApps = getInstalledAppsFn();
+    if (!wallets.length || !getInstalledApps) {
+      return CoreHelperUtil.checkInstalledInBatches(wallets);
+    }
+
+    try {
+      const appIds = wallets.map(getPlatformAppId);
+      const uniqueAppIds = [...new Set(appIds.filter((id): id is string => !!id))];
+      const installedAppIds = uniqueAppIds.length ? await getInstalledApps(uniqueAppIds) : [];
+
+      if (!Array.isArray(installedAppIds)) {
+        return CoreHelperUtil.checkInstalledInBatches(wallets);
+      }
+
+      const installed = new Set(installedAppIds);
+
+      return wallets.map((wallet, index) => {
+        const appId = appIds[index];
+
+        return { id: wallet.id, isInstalled: !!appId && installed.has(appId) };
+      });
+    } catch {
+      return CoreHelperUtil.checkInstalledInBatches(wallets);
+    }
   },
 
   isValidEmail(email: string) {

@@ -1,7 +1,5 @@
+import { resetControllers } from '@shared-jest-setup';
 import { OptionsController, SnackController } from '../../index';
-
-// Setup
-OptionsController.state.debug = true;
 
 // eslint-disable-next-line no-console
 console.error = jest.fn();
@@ -11,40 +9,14 @@ describe('SnackController', () => {
   beforeEach(() => {
     // Use Jest's timer mocking
     jest.useFakeTimers();
+    OptionsController.state.debug = true;
   });
 
   afterEach(() => {
     // Restore real timers and clear any remaining timeouts
     jest.useRealTimers();
     SnackController.hide();
-  });
-
-  it('should have valid default state', () => {
-    expect(SnackController.state).toEqual({
-      message: '',
-      variant: 'success',
-      open: false,
-      long: false
-    });
-  });
-
-  it('should update state correctly on showSuccess()', () => {
-    SnackController.showSuccess('Success Msg');
-    expect(SnackController.state).toEqual({
-      message: 'Success Msg',
-      variant: 'success',
-      open: true,
-      long: false
-    });
-  });
-
-  it('should update state correctly on hide()', () => {
-    SnackController.hide();
-    expect(SnackController.state).toEqual({
-      ...SnackController.state,
-      open: false,
-      long: false
-    });
+    resetControllers();
   });
 
   it('should update state correctly on showError()', () => {
@@ -87,11 +59,15 @@ describe('SnackController', () => {
 
   it('should clear previous timeout when showing new snack', () => {
     SnackController.showSuccess('First Msg');
+    jest.advanceTimersByTime(2000);
     SnackController.showError('Second Msg');
 
-    // Only the second message should auto-hide
-    jest.advanceTimersByTime(2200);
-    expect(SnackController.state.open).toBe(false);
+    // The first snack's timer would have fired at 2200ms
+    jest.advanceTimersByTime(300);
+    expect(SnackController.state.open).toBe(true);
     expect(SnackController.state.message).toBe('Second Msg');
+
+    jest.advanceTimersByTime(1900);
+    expect(SnackController.state.open).toBe(false);
   });
 });

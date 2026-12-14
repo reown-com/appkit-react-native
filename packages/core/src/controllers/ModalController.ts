@@ -2,13 +2,13 @@ import { proxy } from 'valtio';
 import { RouterController, type RouterControllerState } from './RouterController';
 import { PublicStateController } from './PublicStateController';
 import { EventsController } from './EventsController';
-import { ApiController } from './ApiController';
 import { ConnectionsController } from './ConnectionsController';
 
 // -- Types --------------------------------------------- //
 export interface ModalControllerState {
   open: boolean;
   loading: boolean;
+  shake: boolean;
 }
 
 export interface ModalControllerArguments {
@@ -20,15 +20,16 @@ export interface ModalControllerArguments {
 // -- State --------------------------------------------- //
 const state = proxy<ModalControllerState>({
   open: false,
-  loading: false
+  loading: false,
+  shake: false
 });
 
 // -- Controller ---------------------------------------- //
 export const ModalController = {
   state,
 
+  // Opens right away. Views show their own loading state while ApiController.prefetch() runs.
   async open(options?: ModalControllerArguments['open']) {
-    await ApiController.state.prefetchPromise;
     const isConnected = ConnectionsController.state.isConnected;
     const isUniversalWallet = !!ConnectionsController.state.connection?.properties?.provider;
     if (options?.view) {
@@ -64,5 +65,16 @@ export const ModalController = {
 
   setLoading(loading: ModalControllerState['loading']) {
     state.loading = loading;
+  },
+
+  // Shakes the modal to signal it can't be closed in the current view
+  shake() {
+    if (state.shake) {
+      return;
+    }
+    state.shake = true;
+    setTimeout(() => {
+      state.shake = false;
+    }, 500);
   }
 };

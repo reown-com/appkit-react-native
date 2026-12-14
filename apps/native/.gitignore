@@ -16,5 +16,10 @@ web-build/
 .env
 /test-results/
 /playwright-report/
+/playwright-results/
 /blob-report/
 /playwright/.cache/
+
+# Generated native projects (Continuous Native Generation)
+/ios
+/android

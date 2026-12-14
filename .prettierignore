@@ -2,6 +2,7 @@
 .github/
 .maestro/
 .cursor/
+.claude/
 .turbo/
 .vscode/
 .yarn/
@@ -15,3 +16,4 @@ __mocks__/
 scripts/
 CHANGELOG.md
 
+coverage/

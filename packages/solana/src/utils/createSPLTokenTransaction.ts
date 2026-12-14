@@ -1,40 +1,50 @@
 import {
-  TOKEN_2022_PROGRAM_ID,
-  TOKEN_PROGRAM_ID,
-  TokenAccountNotFoundError,
-  createAssociatedTokenAccountInstruction,
-  createTransferCheckedInstruction,
-  getAccount,
-  getAssociatedTokenAddressSync,
-  getMint
-} from '@solana/spl-token';
+  address,
+  appendTransactionMessageInstructions,
+  compileTransaction,
+  createNoopSigner,
+  createTransactionMessage,
+  fetchEncodedAccount,
+  fetchEncodedAccounts,
+  pipe,
+  setTransactionMessageFeePayer,
+  setTransactionMessageLifetimeUsingBlockhash,
+  type Address,
+  type Instruction,
+  type Transaction
+} from '@solana/kit';
 import {
-  ComputeBudgetProgram,
-  Connection,
-  PublicKey,
-  Transaction,
-  type TransactionInstruction
-} from '@solana/web3.js';
+  getSetComputeUnitLimitInstruction,
+  getSetComputeUnitPriceInstruction
+} from '@solana-program/compute-budget';
+import {
+  TOKEN_PROGRAM_ADDRESS,
+  getCreateAssociatedTokenInstruction,
+  getTransferCheckedInstruction
+} from '@solana-program/token';
 import type { SPLTokenTransactionArgs } from '../types';
+import { findAssociatedTokenAddress } from './findAssociatedTokenAddress';
+import {
+  TOKEN_2022_PROGRAM_ADDRESS,
+  TokenAccountNotFoundError,
+  readMintDecimals,
+  readTokenAccountAmount
+} from './splToken';
 
 const SPL_COMPUTE_BUDGET_CONSTANTS = {
   UNIT_PRICE_MICRO_LAMPORTS: 1000000,
   UNIT_LIMIT_WITH_ATA_CREATION: 400000
 } as const;
 
-async function getMintOwnerProgramId(connection: Connection, mint: PublicKey) {
-  const info = await connection.getAccountInfo(mint);
+const COMMITMENT = { commitment: 'confirmed' } as const;
 
-  if (!info) {
-    throw new Error('Mint account not found');
+function getMintOwnerProgramId(owner: Address): Address {
+  if (owner === TOKEN_PROGRAM_ADDRESS) {
+    return TOKEN_PROGRAM_ADDRESS;
   }
 
-  if (info.owner.equals(TOKEN_PROGRAM_ID)) {
-    return TOKEN_PROGRAM_ID;
-  }
-
-  if (info.owner.equals(TOKEN_2022_PROGRAM_ID)) {
-    return TOKEN_2022_PROGRAM_ID;
+  if (owner === TOKEN_2022_PROGRAM_ADDRESS) {
+    return TOKEN_2022_PROGRAM_ADDRESS;
   }
 
   throw new Error('Unknown mint owner program');
@@ -45,7 +55,7 @@ export async function createSPLTokenTransaction({
   toAddress,
   amount,
   tokenMint,
-  connection
+  rpc
 }: SPLTokenTransactionArgs): Promise<Transaction> {
   if (!fromAddress) {
     throw new Error('No public key found');
@@ -54,31 +64,36 @@ export async function createSPLTokenTransaction({
     throw new Error('Amount must be greater than 0');
   }
   try {
-    const fromPubkey = new PublicKey(fromAddress);
-    const toPubkey = new PublicKey(toAddress);
-    const mintPubkey = new PublicKey(tokenMint);
+    const from = address(fromAddress);
+    const to = address(toAddress);
+    const mint = address(tokenMint);
 
-    const programId = await getMintOwnerProgramId(connection, mintPubkey);
-
-    const mintInfo = await getMint(connection, mintPubkey, undefined, programId);
-    const decimals = mintInfo.decimals;
-    if (decimals < 0) {
-      throw new Error('Invalid token decimals');
+    const mintAccount = await fetchEncodedAccount(rpc, mint, COMMITMENT);
+    if (!mintAccount.exists) {
+      throw new Error('Mint account not found');
     }
 
-    const tokenAmount = Math.floor(amount * 10 ** decimals);
+    const programId = getMintOwnerProgramId(mintAccount.programAddress);
+    const decimals = readMintDecimals(mintAccount, programId);
 
-    const fromTokenAccount = getAssociatedTokenAddressSync(
-      mintPubkey,
-      fromPubkey,
-      false,
-      programId
+    const tokenAmount = BigInt(Math.floor(amount * 10 ** decimals));
+
+    const fromTokenAccount = findAssociatedTokenAddress({
+      owner: from,
+      mint,
+      tokenProgram: programId
+    });
+    const toTokenAccount = findAssociatedTokenAddress({ owner: to, mint, tokenProgram: programId });
+
+    const [fromAccount, toAccount] = await fetchEncodedAccounts(
+      rpc,
+      [fromTokenAccount, toTokenAccount],
+      COMMITMENT
     );
-    const toTokenAccount = getAssociatedTokenAddressSync(mintPubkey, toPubkey, false, programId);
 
     try {
-      const fromAccount = await getAccount(connection, fromTokenAccount, undefined, programId);
-      if (fromAccount.amount < BigInt(tokenAmount)) {
+      const fromBalance = readTokenAccountAmount(fromAccount!, programId);
+      if (fromBalance < tokenAmount) {
         throw new Error('Insufficient token balance');
       }
     } catch (error) {
@@ -88,9 +103,10 @@ export async function createSPLTokenTransaction({
       throw error;
     }
 
+    // Create the recipient's account when missing; an existing one must be a valid token account
     let shouldCreateATA = false;
     try {
-      await getAccount(connection, toTokenAccount, undefined, programId);
+      readTokenAccountAmount(toAccount!, programId);
     } catch (error) {
       if (error instanceof TokenAccountNotFoundError) {
         shouldCreateATA = true;
@@ -99,49 +115,51 @@ export async function createSPLTokenTransaction({
       }
     }
 
-    const instructions: TransactionInstruction[] = [];
+    const signer = createNoopSigner(from);
+    const instructions: Instruction[] = [];
 
     if (shouldCreateATA) {
       instructions.push(
-        ComputeBudgetProgram.setComputeUnitPrice({
+        getSetComputeUnitPriceInstruction({
           microLamports: SPL_COMPUTE_BUDGET_CONSTANTS.UNIT_PRICE_MICRO_LAMPORTS
         }),
-        ComputeBudgetProgram.setComputeUnitLimit({
+        getSetComputeUnitLimitInstruction({
           units: SPL_COMPUTE_BUDGET_CONSTANTS.UNIT_LIMIT_WITH_ATA_CREATION
+        }),
+        getCreateAssociatedTokenInstruction({
+          payer: signer,
+          ata: toTokenAccount,
+          owner: to,
+          mint,
+          tokenProgram: programId
         })
-      );
-
-      instructions.push(
-        createAssociatedTokenAccountInstruction(
-          fromPubkey,
-          toTokenAccount,
-          toPubkey,
-          mintPubkey,
-          programId
-        )
       );
     }
 
     instructions.push(
-      createTransferCheckedInstruction(
-        fromTokenAccount,
-        mintPubkey,
-        toTokenAccount,
-        fromPubkey,
-        tokenAmount,
-        decimals,
-        [],
-        programId
+      getTransferCheckedInstruction(
+        {
+          source: fromTokenAccount,
+          mint,
+          destination: toTokenAccount,
+          authority: signer,
+          amount: tokenAmount,
+          decimals
+        },
+        { programAddress: programId }
       )
     );
 
-    const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash();
+    const { value: latestBlockhash } = await rpc.getLatestBlockhash(COMMITMENT).send();
 
-    return new Transaction({
-      feePayer: fromPubkey,
-      blockhash,
-      lastValidBlockHeight
-    }).add(...instructions);
+    const message = pipe(
+      createTransactionMessage({ version: 'legacy' }),
+      m => setTransactionMessageFeePayer(from, m),
+      m => setTransactionMessageLifetimeUsingBlockhash(latestBlockhash, m),
+      m => appendTransactionMessageInstructions(instructions, m)
+    );
+
+    return compileTransaction(message);
   } catch (error) {
     throw new Error(
       `Failed to create SPL token transaction: ${

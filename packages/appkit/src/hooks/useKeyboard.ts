@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Keyboard, type KeyboardEventListener, type KeyboardMetrics } from 'react-native';
+import { Keyboard, type KeyboardEvent, type KeyboardMetrics } from 'react-native';
 
 const emptyCoordinates = Object.freeze({
   screenX: 0,
@@ -12,6 +12,10 @@ const initialValue = {
   end: emptyCoordinates
 };
 
+// Only iOS keyboard events report where the keyboard started
+const getStartCoordinates = (e: KeyboardEvent) =>
+  'startCoordinates' in e ? e.startCoordinates : undefined;
+
 export function useKeyboard() {
   const [shown, setShown] = useState(false);
   const [coordinates, setCoordinates] = useState<{
@@ -20,21 +24,21 @@ export function useKeyboard() {
   }>(initialValue);
   const [keyboardHeight, setKeyboardHeight] = useState<number>(0);
 
-  const handleKeyboardWillShow: KeyboardEventListener = e => {
-    setCoordinates({ start: e.startCoordinates, end: e.endCoordinates });
+  const handleKeyboardWillShow = (e: KeyboardEvent) => {
+    setCoordinates({ start: getStartCoordinates(e), end: e.endCoordinates });
   };
-  const handleKeyboardDidShow: KeyboardEventListener = e => {
+  const handleKeyboardDidShow = (e: KeyboardEvent) => {
     setShown(true);
-    setCoordinates({ start: e.startCoordinates, end: e.endCoordinates });
+    setCoordinates({ start: getStartCoordinates(e), end: e.endCoordinates });
     setKeyboardHeight(e.endCoordinates.height);
   };
-  const handleKeyboardWillHide: KeyboardEventListener = e => {
-    setCoordinates({ start: e.startCoordinates, end: e.endCoordinates });
+  const handleKeyboardWillHide = (e: KeyboardEvent) => {
+    setCoordinates({ start: getStartCoordinates(e), end: e.endCoordinates });
   };
-  const handleKeyboardDidHide: KeyboardEventListener = e => {
+  const handleKeyboardDidHide = (e: KeyboardEvent) => {
     setShown(false);
     if (e) {
-      setCoordinates({ start: e.startCoordinates, end: e.endCoordinates });
+      setCoordinates({ start: getStartCoordinates(e), end: e.endCoordinates });
     } else {
       setCoordinates(initialValue);
       setKeyboardHeight(0);

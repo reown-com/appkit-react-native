@@ -1,5 +1,5 @@
 import { View, StyleSheet } from 'react-native';
-import type { Meta, StoryObj } from '@storybook/react';
+import type { Meta, StoryObj } from '@storybook/react-native-web-vite';
 
 import { Card } from '@reown/appkit-ui-react-native';
 

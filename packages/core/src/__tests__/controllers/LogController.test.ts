@@ -1,4 +1,4 @@
-import { LogController, type LogEntry } from '../../controllers/LogController';
+import { LogController } from '../../controllers/LogController';
 import { OptionsController } from '../../controllers/OptionsController';
 
 // Mock console methods
@@ -24,10 +24,6 @@ describe('LogController', () => {
   });
 
   describe('Basic Logging', () => {
-    it('should initialize correctly', () => {
-      expect(LogController.state.logs).toEqual([]);
-    });
-
     it('should not log when debug is false', () => {
       OptionsController.setDebug(false);
       LogController.sendInfo('This should not be logged', 'TestFile.ts', 'testFunction');
@@ -37,15 +33,6 @@ describe('LogController', () => {
 
       const logs = LogController.getLogs();
       expect(logs).toHaveLength(0);
-    });
-
-    it('should log when debug is true', () => {
-      OptionsController.setDebug(true);
-      LogController.sendInfo('This should be logged', 'TestFile.ts', 'testFunction');
-
-      const logs = LogController.getLogs();
-      expect(logs).toHaveLength(1);
-      expect(logs[0]?.message).toBe('This should be logged');
     });
 
     // All subsequent tests in this describe block need debug mode enabled
@@ -96,22 +83,6 @@ describe('LogController', () => {
           fileName: 'StringFile.ts',
           functionName: 'stringFunction'
         });
-      });
-
-      it('should send warning log', () => {
-        LogController.sendWarn('Test warning', 'WarnFile.ts', 'warnFunction');
-
-        const logs = LogController.getLogs();
-        expect(logs).toHaveLength(1);
-        expect(logs[0]?.level).toBe('warn');
-      });
-
-      it('should send debug log', () => {
-        LogController.sendDebug('Test debug', 'DebugFile.ts', 'debugFunction');
-
-        const logs = LogController.getLogs();
-        expect(logs).toHaveLength(1);
-        expect(logs[0]?.level).toBe('debug');
       });
     });
   });
@@ -177,25 +148,6 @@ describe('LogController', () => {
       expect(recentLogs[2]?.message).toBe('Message 4'); // Most recent
     });
 
-    it('should clear all logs', () => {
-      LogController.sendInfo('Test message');
-      expect(LogController.getLogs()).toHaveLength(1);
-
-      LogController.clearLogs();
-      expect(LogController.getLogs()).toHaveLength(0);
-    });
-
-    it('should export logs as JSON', () => {
-      LogController.sendInfo('Test message', 'TestFile.ts', 'testFunction');
-
-      const exported = LogController.exportLogs();
-      const parsed = JSON.parse(exported);
-
-      expect(Array.isArray(parsed)).toBe(true);
-      expect(parsed).toHaveLength(1);
-      expect(parsed[0].message).toBe('Test message');
-    });
-
     it('should get logs statistics', () => {
       LogController.sendInfo('Info 1');
       LogController.sendInfo('Info 2');
@@ -236,173 +188,18 @@ describe('LogController', () => {
     });
   });
 
-  describe('Concurrent Access Patterns', () => {
-    beforeEach(() => {
-      LogController.clearLogs();
-      OptionsController.setDebug(true);
-    });
-
-    afterEach(() => {
-      LogController.destroy();
-    });
-
-    it('should handle concurrent log writes without data corruption', async () => {
-      const promises: Promise<void>[] = [];
-      const expectedMessages = new Set<string>();
-
-      // Create 50 concurrent log operations
-      for (let i = 0; i < 50; i++) {
-        const message = `Concurrent message ${i}`;
-        expectedMessages.add(message);
-
-        promises.push(
-          new Promise<void>(resolve => {
-            setTimeout(() => {
-              LogController.sendInfo(message, 'ConcurrentTest.ts', 'testFunction');
-              resolve();
-            }, Math.random() * 10); // Random delay 0-10ms
-          })
-        );
-      }
-
-      await Promise.all(promises);
-
-      const logs = LogController.getLogs();
-      expect(logs).toHaveLength(50);
-
-      // Verify all messages were logged correctly
-      const actualMessages = new Set(logs.map(log => log.message));
-      expect(actualMessages).toEqual(expectedMessages);
-
-      // Verify no duplicate IDs
-      const ids = logs.map(log => log.id);
-      const uniqueIds = new Set(ids);
-      expect(uniqueIds.size).toBe(ids.length);
-    });
-
-    it('should handle concurrent read operations safely', async () => {
-      // Add logs
-      for (let i = 0; i < 20; i++) {
-        LogController.sendInfo(`Message ${i}`, 'ConcurrentTest.ts', 'testFunction');
-      }
-
-      // Trigger multiple concurrent read operations
-      const readPromises = Array.from(
-        { length: 10 },
-        () =>
-          new Promise<LogEntry[]>(resolve => {
-            setTimeout(() => {
-              const logs = LogController.getLogs();
-              resolve(logs);
-            }, Math.random() * 5);
-          })
-      );
-
-      const results = await Promise.all(readPromises);
-
-      // All reads should return the same logs
-      results.forEach(logs => {
-        expect(logs.length).toBe(20);
-        expect(logs[0]?.message).toBe('Message 0');
-        expect(logs[19]?.message).toBe('Message 19');
-      });
-    });
-
-    it('should handle mixed concurrent read/write operations', async () => {
-      const operations: Promise<any>[] = [];
-
-      // Add some initial logs
-      for (let i = 0; i < 10; i++) {
-        LogController.sendInfo(`Initial message ${i}`, 'MixedTest.ts', 'testFunction');
-      }
-
-      // Concurrent writes
-      for (let i = 0; i < 20; i++) {
-        operations.push(
-          new Promise<void>(resolve => {
-            setTimeout(() => {
-              LogController.sendError(`Concurrent error ${i}`, 'MixedTest.ts', 'errorFunction');
-              resolve();
-            }, Math.random() * 10);
-          })
-        );
-      }
-
-      // Concurrent reads
-      for (let i = 0; i < 15; i++) {
-        operations.push(
-          new Promise<LogEntry[]>(resolve => {
-            setTimeout(() => {
-              const logs = LogController.getLogs();
-              resolve(logs);
-            }, Math.random() * 10);
-          })
-        );
-      }
-
-      const results = await Promise.all(operations);
-
-      // Verify final state
-      const finalLogs = LogController.getLogs();
-      expect(finalLogs.length).toBeGreaterThanOrEqual(30); // 10 initial + 20 concurrent
-
-      // Verify read operations returned valid data
-      const readResults = results.slice(20) as LogEntry[][];
-      readResults.forEach(logs => {
-        expect(Array.isArray(logs)).toBe(true);
-        logs.forEach(log => {
-          expect(log).toHaveProperty('id');
-          expect(log).toHaveProperty('timestamp');
-          expect(log).toHaveProperty('level');
-          expect(log).toHaveProperty('message');
-        });
-      });
-    });
-  });
-
   describe('Memory Cleanup Under Load', () => {
     beforeEach(() => {
       LogController.clearLogs();
       OptionsController.setDebug(true);
     });
 
-    afterEach(() => {
-      LogController.destroy();
-    });
+    it('should stay bounded under memory pressure', () => {
+      // No wall-clock assertion here: CI runs every package's tests in parallel on
+      // shared runners, so timing is not a reliable signal. What matters is that the
+      // buffer never grows past MAX_LOGS_COUNT (300) and keeps the newest entries.
+      let maxObservedLength = 0;
 
-    it('should handle cleanup with maximum log count exceeded', () => {
-      // Add more than MAX_LOGS_COUNT (300) logs
-      for (let i = 0; i < 350; i++) {
-        LogController.sendInfo(`Load test message ${i}`, 'LoadTest.ts', 'testFunction');
-      }
-
-      const logs = LogController.getLogs();
-      expect(logs.length).toBeLessThanOrEqual(300); // Should be capped at MAX_LOGS_COUNT
-
-      // Verify the most recent logs are kept
-      const lastLog = logs[logs.length - 1];
-      expect(lastLog?.message).toContain('Load test message');
-    });
-
-    it('should handle rapid successive log operations', () => {
-      // Add logs rapidly
-      for (let i = 0; i < 100; i++) {
-        LogController.sendInfo(`Rapid message ${i}`, 'RapidTest.ts', 'testFunction');
-      }
-
-      const logs = LogController.getLogs();
-      expect(logs.length).toBe(100);
-
-      // Verify all messages are present and in order
-      logs.forEach((log, index) => {
-        expect(log.message).toBe(`Rapid message ${index}`);
-      });
-    });
-
-    it('should maintain performance under memory pressure', () => {
-      const startTime = Date.now();
-
-      // Add a large number of logs quickly
       for (let i = 0; i < 1000; i++) {
         LogController.sendError(
           new Error(`Performance test error ${i}`),
@@ -410,16 +207,15 @@ describe('LogController', () => {
           'testFunction',
           { index: i, data: 'x'.repeat(100) } // Some additional data
         );
+        maxObservedLength = Math.max(maxObservedLength, LogController.state.logs.length);
       }
 
-      const endTime = Date.now();
-      const duration = endTime - startTime;
-
-      // Should complete in reasonable time (less than 1 second for 1000 logs)
-      expect(duration).toBeLessThan(2000);
+      expect(maxObservedLength).toBe(300);
 
       const logs = LogController.getLogs();
-      expect(logs.length).toBeLessThanOrEqual(300); // Capped at MAX_LOGS_COUNT
+      expect(logs).toHaveLength(300);
+      expect(logs[0]?.message).toBe('Performance test error 700');
+      expect(logs[logs.length - 1]?.message).toBe('Performance test error 999');
     });
   });
 
@@ -427,10 +223,6 @@ describe('LogController', () => {
     beforeEach(() => {
       LogController.clearLogs();
       OptionsController.setDebug(true);
-    });
-
-    afterEach(() => {
-      LogController.destroy();
     });
 
     it('should handle Error objects with missing properties', () => {

@@ -2,7 +2,7 @@ import { type Locator, type Page, expect } from '@playwright/test';
 import { BASE_URL, DEFAULT_SESSION_PARAMS, TIMEOUTS } from '../constants';
 import { WalletValidator } from '../validators/WalletValidator';
 import { WalletPage } from './WalletPage';
-import { SupportedChain, TimingRecords } from '../types';
+import type { SupportedChain, TimingRecords } from '../types';
 import { ModalValidator } from '../validators/ModalValidator';
 
 export class ModalPage {
@@ -145,6 +145,18 @@ export class ModalPage {
     const qrCodeButton = this.page.getByTestId('button-qr-code');
     await expect(qrCodeButton, 'QR code view should be visible').toBeVisible();
     await qrCodeButton.click();
+  }
+
+  async switchNetworkFromUnsupportedView(network: SupportedChain) {
+    const networkItem = this.page.getByTestId('button-network').filter({ hasText: network });
+    await expect(networkItem, `${network} should be listed`).toBeVisible();
+    await networkItem.click();
+  }
+
+  async disconnectFromUnsupportedView() {
+    const disconnectBtn = this.page.getByTestId('button-disconnect');
+    await expect(disconnectBtn, 'Disconnect button should be visible').toBeVisible();
+    await disconnectBtn.click();
   }
 
   async clickHookDisconnectButton() {

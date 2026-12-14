@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { type ComponentRef, useRef, useState } from 'react';
 import { TextInput, type StyleProp, type TextInputProps, type ViewStyle } from 'react-native';
 
 import { InputElement } from '../wui-input-element';
@@ -22,7 +22,7 @@ export function SearchBar({
   style
 }: SearchBarProps) {
   const [showClear, setShowClear] = useState(false);
-  const inputRef = useRef<TextInput>(null);
+  const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
 
   const handleChangeText = (text: string) => {
     setShowClear(!!text?.length);

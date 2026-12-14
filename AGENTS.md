@@ -1,328 +1,80 @@
 # AppKit React Native SDK
 
-## SDK Overview
+Multichain web3 SDK by Reown that connects React Native apps to wallets (WalletConnect plus custom connectors like Coinbase and Phantom) on EVM, Solana and Bitcoin, with a prebuilt themeable modal.
 
-**AppKit React Native** is a multichain web3 library by Reown that enables React Native applications to connect users with cryptocurrency wallets and interact with blockchain networks.
+The published SDK supports React Native >=0.72 and React >=18, while the repo and sample apps run on RN 0.88 / React 19: don't rely on APIs newer than the supported range.
 
-### Core Functionality
+Public docs (check them when changing public API behavior): https://docs.reown.com/appkit/react-native/core/installation
 
-- **Wallet Connection**: Multi-wallet support via WalletConnect protocol and custom connectors (Coinbase, Phantom, etc.)
-- **Multichain Support**: EVM (Ethereum, Polygon, Arbitrum, etc.), Solana, and Bitcoin
-- **User Authentication**: Sign-In With X (SIWX) for decentralized authentication
-- **DeFi Features**: Token swaps, on-ramp/off-ramp, transaction monitoring
-- **Native Modal UI**: Pre-built, customizable React Native components
-- **Theme Support**: Light/dark themes with customization options
+## Repo layout
 
-### Monorepo Structure
+- `packages/*` — published packages (`core`, `appkit`, `ui`, `common`, adapters `ethers` / `wagmi` / `solana` / `bitcoin`, `coinbase` connector, `cli`).
+- `apps/native` — Expo sample app (`yarn ios` / `yarn android`); `apps/gallery` — Storybook for UI components.
+- `examples/expo-multichain` — standalone npm app, **not** part of the yarn workspace (own `package-lock.json`), so `yarn build` / `yarn test` don't cover it.
 
-```
-packages/
-├── core/        # Controllers, utilities, core business logic (@reown/appkit-core-react-native)
-├── appkit/      # Main SDK entry point, hooks, components (@reown/appkit-react-native)
-├── ui/          # Reusable UI components (@reown/appkit-ui-react-native)
-├── common/      # Shared types, constants, utilities (@reown/appkit-common-react-native)
-├── ethers/      # EVM adapter using ethers.js (@reown/appkit-ethers-react-native)
-├── wagmi/       # EVM adapter using wagmi (@reown/appkit-wagmi-react-native)
-├── solana/      # Solana blockchain adapter (@reown/appkit-solana-react-native)
-├── bitcoin/     # Bitcoin blockchain adapter (@reown/appkit-bitcoin-react-native)
-├── coinbase/    # Coinbase wallet connector (@reown/appkit-coinbase-react-native)
-└── cli/         # CLI tools (@reown/appkit-cli-react-native)
+## Architecture
 
-apps/
-├── native/      # Example React Native Expo app
-└── gallery/     # UI component showcase
-```
+- **Controllers** — Valtio state in `packages/core/src/controllers/`; views read them with `useSnapshot(ControllerState)`.
+- **Adapters** implement `BlockchainAdapter` per chain family; **connectors** are wallet connection methods (`WalletConnectConnector` by default).
+- Chains and accounts use CAIP ids (`eip155:1`, `eip155:1:0x...`).
+- **Routing** — `RouterController` switches between views in `packages/appkit/src/views/`; route ids live in `RouterControllerState`.
 
-### Architectural Patterns
+## UI
 
-**Controller Pattern (Valtio)**
-State management via reactive controllers:
+Base components (`wui-*`) live in `packages/ui`; AppKit-specific views and partials (`w3m-*`) in `packages/appkit`.
 
-- `ModalController` - Modal visibility and state
-- `RouterController` - Navigation between views
-- `ConnectionsController` - Wallet connections and networks
-- `SwapController` - Token swap operations
-- `SendController` - Transfer operations
-- `TransactionsController` - Transaction history
+1. **Use existing components** — never create custom primitives; use the `wui-*` components.
+2. **Follow the theme system** — all colors come from `useTheme()`; no hardcoded hex values. Check both light and dark mode.
+3. **Use FlexView** — prefer it over `View`; it supports `gap` and padding arrays (`padding={['l', 'xl', 's', 'xl']}` = [top, right, bottom, left]).
+4. **Use design tokens** — spacing, border radius and typography variants are defined in `packages/ui/src/utils/ThemeUtil.ts`; don't use raw pixel values.
 
-**Adapter Pattern**
-Blockchain-specific implementations:
+When building a view, copy the pattern of an existing one in `packages/appkit/src/views/`.
 
-- `BlockchainAdapter` - Base interface
-- EVM adapters (Ethers, Wagmi)
-- Solana adapter
-- Bitcoin adapter
+## Development
 
-**Connector Pattern**
-Wallet connection methods:
+Running the sample app needs a Reown project ID: copy `apps/native/.env.example` to `apps/native/.env` and set `EXPO_PUBLIC_PROJECT_ID` (create one at https://dashboard.reown.com). Unit tests and builds need no setup.
 
-- `WalletConnectConnector` - Default WalletConnect protocol
-- Custom connectors for Coinbase, Phantom, etc.
-
-### Tech Stack
-
-- React Native 0.72+ (tested with 0.76+)
-- TypeScript 5.2+
-- Valtio (state management)
-- WalletConnect v2
-- Ethers.js / Wagmi (EVM)
-- Solana Web3.js
-
----
-
-## UI System
-
-### Package Structure
-
-The UI layer is split between two packages:
-
-```
-packages/ui/src/              # Reusable UI library (@reown/appkit-ui-react-native)
-├── components/               # 11 base primitives (Card, Icon, Text, Image, Modal, etc.)
-├── composites/               # 42 feature-rich components (Button, ListItem, InputText, etc.)
-├── layout/                   # 3 layout helpers (FlexView, Overlay, Separator)
-├── context/                  # ThemeContext and ThemeProvider
-├── hooks/                    # useTheme, useAnimatedValue, useCustomDimensions
-├── utils/                    # UiUtil, ThemeUtil, TypesUtil, TransactionUtil
-└── assets/                   # SVG icons
-
-packages/appkit/src/          # AppKit-specific UI (@reown/appkit-react-native)
-├── modal/                    # Modal wrapper and router
-├── views/                    # Route views (Connect, Account, Swap, Networks, etc.)
-└── partials/                 # 24 AppKit-specific composites (Header, Snackbar, QrCode, etc.)
-```
-
-### Component Hierarchy
-
-**Base Components** (`packages/ui/src/components/`):
-
-- `wui-card` - Container with themed background/border
-- `wui-icon` - SVG icon renderer (60+ icons)
-- `wui-text` - Typography with 23 variants
-- `wui-image` - Image loader with error handling
-- `wui-modal` - Animated bottom sheet
-- `wui-pressable` - Base pressable wrapper
-- `wui-shimmer` - Loading skeleton
-- `wui-loading-spinner` - Loading indicator
-
-**Composite Components** (`packages/ui/src/composites/`):
-
-- `wui-button` - Primary button (size: sm/md, variant: fill/shade/accent)
-- `wui-list-item` - Pressable list item with animations
-- `wui-input-text` - Animated text input with focus states
-- `wui-card-select` - Wallet/Network selector card
-- `wui-tabs` - Animated tab switcher
-- `wui-qr-code` - QR code with embedded logo
-- `wui-snackbar` - Toast notification
-- `wui-avatar` - Address-based avatar with gradient
-
-**Layout Components** (`packages/ui/src/layout/`):
-
-- `FlexView` - Flex container replacing View (supports gap, padding arrays)
-- `Overlay` - Semi-transparent overlay
-- `Separator` - Divider with optional text
-
-### Theming System
-
-**Theme Colors** (62 keys in DarkTheme/LightTheme):
-
-- `accent-100` to `accent-020` - Primary brand colors
-- `fg-100` to `fg-300` - Foreground/text colors
-- `bg-100` to `bg-300` - Background colors
-- `success-100`, `error-100` - Semantic colors
-- `gray-glass-001` to `gray-glass-090` - Glass morphism overlays
-
-**Design Tokens**:
-
-```
-Spacing: '0' | '4xs' | '3xs' | '2xs' | 'xs' | 's' | 'm' | 'l' | 'xl' | '2xl' | '3xl' | '4xl'
-         0     2       4       6       8      12    14    16    20     24      32      40 (px)
-
-BorderRadius: '5xs' | '4xs' | '3xs' | 'xxs' | 'xs' | 's' | 'm' | 'l' | '3xl' | 'full'
-              4       6       8       12      16     20    28    36    80      100 (px)
-```
-
-**Typography** (23 variants):
-
-- Sizes: `medium-title`, `small-title`, `large`, `medium`, `paragraph`, `small`, `tiny`, `micro`
-- Weights: `400`, `500`, `600`, `700`
-- Example: `paragraph-500`, `small-400`, `micro-700`
-
-**Using Theme**:
-
-```typescript
-const Theme = useTheme();
-// Returns themed color object that responds to light/dark mode
-```
-
-### Animation Patterns
-
-Animations use React Native's `Animated` API, preferring the native driver for GPU-accelerated properties (opacity, transforms) and falling back to `useNativeDriver: false` when animating unsupported properties like colors.
-
-**Modal Animation** (native driver):
-
-- Opening: Spring physics (damping: 25, stiffness: 220)
-- Closing: Timing animation (150ms) for snappy UX
-- Backdrop: Opacity fade (300ms in, 250ms out)
-
-**Component Animations** (JS-driven, `useNativeDriver: false`):
-
-- `useAnimatedValue` hook for color interpolation on press states
-- `Animated.createAnimatedComponent(Pressable)` for interactive elements
-- Color transitions between normal/pressed states
-
-### Views and Router
-
-**RouterController** manages navigation between views defined in `RouterControllerState` (see `packages/core/src/controllers/RouterController.ts` for the up-to-date list of route IDs).
-
-View categories:
-
-- Account flows (account overview and default account views)
-- Connection flows (social logins, external wallets, WalletConnect, etc.)
-- Network management (network selection, switching, unsupported network messaging)
-- On-ramp experiences (on-ramp setup, checkout, loading, settings)
-- Swap flows (swap entry and swap preview/review)
-- Wallet actions (receiving, sending, send preview/review)
-- Informational views (e.g., "What is a network?", "What is a wallet?")
-
-**View Pattern**:
-
-```typescript
-export function MyView() {
-  const snapshot = useSnapshot(ControllerState);
-  const { padding } = useCustomDimensions();
-
-  return (
-    <ScrollView style={{ paddingHorizontal: padding }}>
-      <FlexView padding={['xs', '0', 'xs', '0']}>{/* Content */}</FlexView>
-    </ScrollView>
-  );
-}
-```
-
-### Common UI Patterns
-
-**FlexView Layout**:
-
-```typescript
-<FlexView
-  flexDirection="row"
-  alignItems="center"
-  justifyContent="space-between"
-  padding={['l', 'xl', 's', 'xl']}  // [top, right, bottom, left]
->
-```
-
-**List Item**:
-
-```typescript
-<ListItem icon="wallet" imageSrc={imageUrl} chevron onPress={handlePress} loading={isLoading}>
-  <Text variant="paragraph-500" color="fg-100">
-    {name}
-  </Text>
-</ListItem>
-```
-
-**Button**:
-
-```typescript
-<Button size="md" variant="fill" onPress={handlePress}>
-  Connect Wallet
-</Button>
-```
-
-### UI Guidelines for Agents
-
-1. **Use existing components** - Never create custom primitives; use the `wui-*` components
-2. **Follow theme system** - All colors must come from theme, no hardcoded hex values
-3. **Use FlexView** - Prefer FlexView over View for layout consistency
-4. **Spacing tokens** - Use spacing tokens ('xs', 's', 'm', etc.) not pixel values
-5. **Animation consistency** - Use `useAnimatedValue` hook for press state animations
-6. **Memoize list items** - Use `React.memo` with custom comparison for expensive list items
-7. **Test both themes** - Verify changes work in both light and dark mode
-
----
-
-## Agent Guidance
-
-### Code Quality Requirements
-
-**Before pushing any solution, always run:**
+**Before pushing, run** (CI runs the same checks):
 
 ```bash
-yarn format   # Prettier formatting
-yarn lint     # ESLint checks
-yarn test     # Jest tests
+yarn format
+yarn lint
+yarn typecheck
+yarn test
 ```
 
-Follow existing code style in the codebase. Do not deviate from established patterns.
+- Unit tests live in each package's `src/__tests__/`. Run one package with `yarn workspace @reown/appkit-<name>-react-native test`.
+- Read `TESTING.md` before adding Jest mocks: shared mocks go in `jest-shared-setup.ts`, package-specific ones in the package's `jest-setup.ts`. It also covers the Playwright E2E tests in `apps/native/tests/`, which CI runs on every PR.
+- Maestro flows in `examples/expo-multichain/.maestro/` run locally only. Update them when you change UI labels or test IDs they rely on.
 
-### Platform Compatibility
+Rules:
 
-This SDK must work for both **Expo** and **React Native CLI** projects. Ensure any changes are compatible with both environments.
+- The SDK must work in both **Expo** and **React Native CLI** projects.
+- **Keep third-party dependencies minimal** — avoid new libraries; justify any that are absolutely necessary.
+- Conventional commits: `fix:`, `feat:`, `refactor:`, `docs:`, `test:`, `chore:`.
+- Changesets: a changeset must list **all published packages** (they are versioned together), not only the one you changed. Exception: `@reown/appkit-react-native-cli` is versioned separately — include it only when the CLI itself changes.
 
-### Dependency Policy
+## Branches and releases
 
-**Keep external third-party dependencies minimal.** Avoid adding new libraries if possible - the SDK must remain lightweight. If a new dependency is absolutely necessary, justify it clearly.
+- `main` is the only long-lived branch: branch from it and open PRs against it.
+- Every merge to `main` updates the open `chore: version packages` PR (from `changeset-release/main`) and publishes a `canary` to npm. Merging that PR publishes the release.
+- Each release gets a git tag and a GitHub Release per package (e.g. `@reown/appkit-react-native@2.0.6`).
 
-### Key Abstractions
+### Hotfixes
 
-- **Adapters**: Blockchain-specific implementations (one per chain type)
-- **Connectors**: Wallet connection methods
-- **Controllers**: Valtio-based reactive state containers
-- **Namespaces**: CAIP-style chain identifiers (e.g., `eip155:1` for Ethereum mainnet)
-- **CAIP Addresses**: Chain-agnostic addresses (e.g., `eip155:1:0x...`)
+- If `main` can be released, fix it there and merge the version PR like any release.
+- Otherwise, branch `release/<major>.<minor>.x` from the release tag, merge the fix (with its changeset) into it, then run the **Hotfix Release** workflow (`.github/workflows/hotfix-release.yml`) from `main` with that branch as its `branch` input (older tags don't contain the workflow, so don't dispatch it on the branch). It versions, tests, publishes and pushes the version commit and tags.
+- Its `dist-tag` input is `latest` only when the branch is the newest published line; otherwise use a tag for the line (e.g. `v2-0`). The workflow fails if `latest` would point to a version older than the current one, or if every version is already on npm.
+- `dry-run` is on by default: it versions, checks and tests without publishing or pushing. Run it once, then again with `dry-run` off to publish.
+- Bring the fix back to `main`: merge the whole release branch when you published with `latest` (so `main` has the bumped versions and changelogs), or cherry-pick the fix when it was an older line.
 
-### Important Files
+## Dependency updates / Dependabot
 
-```
-packages/appkit/src/AppKit.ts          # Main SDK class (~900 LOC)
-packages/appkit/src/hooks/             # React hooks (useAppKit, useAccount, etc.)
-packages/core/src/controllers/         # State management controllers
-packages/common/src/                   # Shared types and network definitions
-packages/ethers/src/adapter.ts         # EVM adapter implementation
-packages/solana/src/                   # Solana adapter
-packages/bitcoin/src/                  # Bitcoin adapter
-```
+- Direct dependencies: bump the version in the `package.json` that declares it. Transitive ones: root `resolutions` (yarn) or `overrides` in `examples/expo-multichain`.
+- Update related packages together (e.g. `storybook` and all `@storybook/*`). Patch/minor only, never major.
+- Refresh lockfiles: `yarn install` at the root; `npm install` in `examples/expo-multichain`, then check it still bundles with `npx expo export`.
 
-### Development Commands
+## Pull Requests
 
-```bash
-yarn install          # Install dependencies
-yarn ios              # Run example on iOS simulator
-yarn android          # Run example on Android emulator
-yarn build            # Build all packages
-yarn lint             # Run ESLint
-yarn test             # Run Jest tests
-yarn format           # Run Prettier
-```
-
-### Commit Convention
-
-Follow conventional commits: `fix:`, `feat:`, `refactor:`, `docs:`, `test:`, `chore:`
-
-### Dependabot Alerts
-
-When resolving Dependabot security alerts or dependency update PRs:
-
-1. **Direct dependencies** - Update the version directly in the package's `package.json` where it's declared. This is cleaner than using resolutions because:
-
-   - It keeps the dependency version visible where the package is used
-   - Resolutions are meant for transitive dependencies you don't control
-   - Example: update storybook in `apps/gallery/package.json`, not via root resolutions
-
-2. **Transitive dependencies** - Use resolutions/overrides for dependencies you don't directly declare:
-
-   - Root `package.json` → `resolutions` field (for yarn workspaces)
-   - Specific package's `package.json` → `overrides` field (for npm packages like expo-multichain)
-
-3. **Update lockfiles** - After making changes:
-
-   - Run `yarn install` at root to update `yarn.lock`
-   - Run `npm install` in the specific package directory to update `package-lock.json`
-
-4. **Check for related packages** - When updating a package, check if there are related packages that should be updated together (e.g., updating `storybook` should also update all `@storybook/*` addons to the same version for consistency)
-
-5. **Never update to new major versions** - Only apply patch/minor updates. Major version bumps can cause breaking changes and compatibility issues.
-
-6. **Run formatting before committing** - Always run `yarn format` to fix any prettier issues before creating a commit.
+- Opening a PR or refreshing its description: `/pr-handoff` (`.claude/skills/pr-handoff/`), which writes the agent blocks through `/visual-recap`.
+- `Why`, `Decisions`, `Worth looking at` and the Breaking change checkbox in `.github/pull_request_template.md` are author-owned. Never write them unless the author supplies or approves the exact text in the current conversation.

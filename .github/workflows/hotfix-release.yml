@@ -1,0 +1,171 @@
+name: Hotfix Release
+
+# Publishes a hotfix from a release/* branch cut from a release tag.
+# Run it manually from main and name the branch: release tags older than this
+# file don't contain it, so it can't be dispatched on the branch itself.
+# main releases go through changesets.yml.
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: 'Release branch to publish from (e.g. release/2.0.x)'
+        required: true
+        type: string
+      dist-tag:
+        description: 'npm dist-tag: "latest" only if this branch is the newest published line, otherwise one for the line (e.g. v2-0)'
+        required: true
+        type: string
+      dry-run:
+        description: 'Version, check and test only; publish and push nothing'
+        required: true
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ inputs.branch || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  hotfix-release:
+    name: Publish hotfix
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      id-token: write
+    env:
+      BRANCH: ${{ inputs.branch }}
+      DIST_TAG: ${{ inputs.dist-tag }}
+      # Publish only from an explicit dispatch with dry-run off, never from any other trigger.
+      PUBLISH: ${{ github.event_name == 'workflow_dispatch' && inputs.dry-run == false }}
+
+    steps:
+      - name: Check branch and dist-tag
+        run: |
+          if [[ ! "$BRANCH" =~ ^release/[A-Za-z0-9._-]+$ ]]; then
+            echo "::error::Branch must be release/<name>, got '$BRANCH'"
+            exit 1
+          fi
+          if [[ ! "$DIST_TAG" =~ ^[a-z][a-z0-9-]*$ ]]; then
+            echo "::error::Invalid dist-tag '$DIST_TAG' (lowercase letters, digits and dashes, starting with a letter)"
+            exit 1
+          fi
+
+      - name: Checkout Repo
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BRANCH }}
+          fetch-depth: 0
+
+      # Scripts come from the workflow's own commit: older release tags don't have them.
+      - name: Checkout Workflow Scripts
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: workflow-src
+          sparse-checkout: .github/scripts
+
+      - name: Move Workflow Scripts Out of the Repo
+        run: mv workflow-src "$RUNNER_TEMP/workflow-src"
+
+      - name: Setup Environment
+        uses: ./.github/actions/setup
+
+      - name: Check changesets
+        run: |
+          if [ -f .changeset/pre.json ]; then
+            echo "::error::The branch is in changesets pre mode; exit it before a hotfix"
+            exit 1
+          fi
+          if [ -z "$(find .changeset -name '*.md' ! -name 'README.md')" ]; then
+            echo "::error::No changesets on this branch; add one for the fix"
+            exit 1
+          fi
+
+      - name: Configure Git User
+        run: |
+          git config user.name "GitHub Actions Bot"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+      - name: Version Packages
+        run: yarn run changeset:version
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check Versions Against NPM
+        run: |
+          status=0
+          new=0
+          for manifest in packages/*/package.json; do
+            read -r name version private < <(node -p "const p = require('./$manifest'); [p.name, p.version, !!p.private].join(' ')")
+            [ "$private" = "true" ] && continue
+            if npm view "$name@$version" version > /dev/null 2>&1; then
+              echo "$name@$version is already on npm, skipped"
+              continue
+            fi
+            new=$((new + 1))
+            echo "$name@$version will be published with dist-tag $DIST_TAG"
+            if [ "$DIST_TAG" = "latest" ]; then
+              current=$(npm view "$name" dist-tags.latest 2> /dev/null || true)
+              highest=$(printf '%s\n%s\n' "$current" "$version" | sort -V | tail -n 1)
+              if [ -n "$current" ] && [ "$highest" != "$version" ]; then
+                echo "::error::$name@$version is older than npm latest ($current); use a dist-tag for this line, e.g. v2-0"
+                status=1
+              fi
+            fi
+          done
+          if [ "$new" -eq 0 ]; then
+            echo "::error::Every package version is already on npm; nothing to publish"
+            status=1
+          fi
+          exit $status
+
+      - name: Build and Test
+        run: yarn run changeset:prepublish:ci
+
+      - name: Commit Version Changes
+        run: |
+          git add -A
+          git commit -m "chore: version packages for hotfix"
+
+      - name: Dry Run Summary
+        if: env.PUBLISH != 'true'
+        run: |
+          echo "Dry run: nothing was published or pushed. Version commit:"
+          git show --stat HEAD
+          version=$(node -p "require('./packages/appkit/package.json').version")
+          echo "Release notes for @reown/appkit-react-native@$version:"
+          node "$RUNNER_TEMP/workflow-src/.github/scripts/changelog-entry.js" @reown/appkit-react-native "$version"
+
+      - name: Publish to NPM
+        if: env.PUBLISH == 'true'
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          npm config set "//registry.npmjs.org/:_authToken" "$NPM_TOKEN"
+          yarn changeset publish --tag "$DIST_TAG"
+
+      - name: Push Commit and Tags
+        if: env.PUBLISH == 'true'
+        run: |
+          git push origin "HEAD:refs/heads/$BRANCH"
+          git push origin --tags
+
+      - name: Create GitHub Releases
+        if: env.PUBLISH == 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for tag in $(git tag --points-at HEAD); do
+            latest=false
+            if [ "$DIST_TAG" = "latest" ] && [[ "$tag" == @reown/appkit-react-native@* ]]; then latest=true; fi
+            notes="$RUNNER_TEMP/release-notes.md"
+            node "$RUNNER_TEMP/workflow-src/.github/scripts/changelog-entry.js" "${tag%@*}" "${tag##*@}" > "$notes"
+            gh release create "$tag" --verify-tag --title "$tag" \
+              --notes-file "$notes" \
+              --latest="$latest"
+          done

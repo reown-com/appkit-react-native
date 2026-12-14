@@ -1,4 +1,4 @@
-import { StyleSheet, type ViewStyle } from 'react-native';
+import { StyleSheet } from 'react-native';
 import { BorderRadius, Spacing } from '../../utils/ThemeUtil';
 
 const baseStyle = {
@@ -8,7 +8,7 @@ const baseStyle = {
   alignItems: 'center',
   paddingHorizontal: Spacing.xs,
   borderWidth: StyleSheet.hairlineWidth
-} as ViewStyle;
+} as const;
 
 export const outerBorderRadius = {
   xs: BorderRadius.s,

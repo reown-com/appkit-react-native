@@ -1,4 +1,10 @@
-import { FlatList, StyleSheet, type StyleProp, type ViewStyle, type ViewToken } from 'react-native';
+import {
+  FlatList,
+  StyleSheet,
+  type FlatListProps,
+  type StyleProp,
+  type ViewStyle
+} from 'react-native';
 import { WalletItem } from './WalletItem';
 import {
   CardSelectHeight,
@@ -16,6 +22,10 @@ const imageHeaders = ApiController._getApiHeaders();
 const ITEM_HEIGHT = CardSelectHeight;
 const ITEM_WIDTH = CardSelectWidth;
 const ITEM_HEIGHT_WITH_GAP = ITEM_HEIGHT + Spacing['3xs'];
+
+type ViewableItemsChangedInfo = Parameters<
+  NonNullable<FlatListProps<WcWallet>['onViewableItemsChanged']>
+>[0];
 
 interface Props {
   data: WcWallet[];
@@ -82,7 +92,7 @@ export function WalletList({
   );
 
   const onViewableItemsChanged = useCallback(
-    ({ viewableItems }: { viewableItems: ViewToken[] }) => {
+    ({ viewableItems }: ViewableItemsChangedInfo) => {
       if (isLoading) return;
 
       viewableItems.forEach(({ item }, index) => {

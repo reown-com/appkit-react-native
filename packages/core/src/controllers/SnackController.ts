@@ -23,7 +23,7 @@ const state = proxy<SnackControllerState>({
 });
 
 // -- Private Variables --------------------------------- //
-let hideTimeout: NodeJS.Timeout | null = null;
+let hideTimeout: ReturnType<typeof setTimeout> | null = null;
 
 // -- Private Functions --------------------------------- //
 const clearHideTimeout = () => {

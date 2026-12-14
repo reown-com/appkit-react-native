@@ -1,11 +1,9 @@
-import { forwardRef, useImperativeHandle, useRef } from 'react';
+import { type ComponentRef, forwardRef, useImperativeHandle, useRef } from 'react';
 import {
   Animated,
   Pressable,
   TextInput,
-  type NativeSyntheticEvent,
   type StyleProp,
-  type TextInputFocusEventData,
   type TextInputProps,
   type ViewStyle
 } from 'react-native';
@@ -14,6 +12,8 @@ import useAnimatedValue from '../../hooks/useAnimatedValue';
 import { useTheme } from '../../hooks/useTheme';
 import type { IconType, SizeType } from '../../utils/TypesUtil';
 import styles, { outerBorderRadius } from './styles';
+
+type TextInputFocusEvent = Parameters<NonNullable<TextInputProps['onFocus']>>[0];
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
@@ -48,7 +48,7 @@ export const InputText = forwardRef<InputRef, InputTextProps>(
     }: InputTextProps,
     ref
   ) => {
-    const inputRef = useRef<TextInput>(null);
+    const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
     const Theme = useTheme();
     const { animatedValue, valueRef, setStartValue, setEndValue } = useAnimatedValue(
       Theme['gray-glass-002'],
@@ -75,12 +75,12 @@ export const InputText = forwardRef<InputRef, InputTextProps>(
       }
     }));
 
-    const handleBlur = (e: NativeSyntheticEvent<TextInputFocusEventData>) => {
+    const handleBlur = (e: TextInputFocusEvent) => {
       setStartValue();
       onBlur?.(e);
     };
 
-    const handleFocus = (e: NativeSyntheticEvent<TextInputFocusEventData>) => {
+    const handleFocus = (e: TextInputFocusEvent) => {
       setEndValue();
       onFocus?.(e);
     };

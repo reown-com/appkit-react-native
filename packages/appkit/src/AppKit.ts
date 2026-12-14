@@ -21,6 +21,7 @@ import {
 
 import {
   type WalletConnector,
+  type AdapterEvents,
   type BlockchainAdapter,
   type ProposalNamespaces,
   type ConnectorType,
@@ -60,8 +61,12 @@ export class AppKit {
   private namespaces: ProposalNamespaces;
   private config: AppKitConfig;
   private extraConnectors: WalletConnector[];
-  private walletConnectConnector?: WalletConnector;
+  private walletConnectConnector?: WalletConnectConnector;
+  private walletConnectConnectorPromise?: Promise<WalletConnector>;
+  private controllersReady: Promise<void>;
   private balanceIntervalId?: ReturnType<typeof setInterval>;
+  // Removes the handlers subscribeToAdapterEvents added to each adapter
+  private adapterSubscriptions = new Map<BlockchainAdapter, () => void>();
 
   constructor(config: AppKitConfig) {
     this.projectId = config.projectId;
@@ -105,8 +110,17 @@ export class AppKit {
     this.config = config;
     this.extraConnectors = config.extraConnectors || [];
 
-    this.initControllers(config);
-    this.initConnectors();
+    // Shown until the stored connections are restored, cleared in initConnectors
+    ModalController.setLoading(true);
+
+    // connect() awaits this, so a failed setup surfaces there instead of connecting with partial state
+    this.controllersReady = this.initControllers(config);
+
+    // Restore sessions only after the controllers (SIWX, default network, etc.) are set.
+    // Runs even if the setup failed, so the loading state is cleared.
+    this.controllersReady
+      .catch(error => LogController.sendError(error, 'AppKit.ts', 'initControllers'))
+      .then(() => this.initConnectors());
     this.watchBalance();
   }
 
@@ -129,6 +143,9 @@ export class AppKit {
 
       const connectorType = WcHelpersUtil.getConnectorTypeByWallet(targetWallet);
 
+      // Wait for the initial setup (default network, SIWX, etc.) before connecting
+      await this.controllersReady;
+
       const connector = await this.createConnector(connectorType);
 
       const chain = NetworkUtil.getDefaultNetwork(
@@ -142,10 +159,20 @@ export class AppKit {
         universalLink: targetWallet?.link_mode ?? undefined
       });
 
-      this.processConnection(connector, approvedNamespaces);
+      try {
+        await this.processConnection(connector, approvedNamespaces, { requireAdapters: true });
+      } catch (error) {
+        await this.cleanUpFailedConnection(connector, approvedNamespaces);
+        throw error;
+      }
 
-      // Save connector type and namespaces in storage
-      if (approvedNamespaces && Object.keys(approvedNamespaces).length > 0) {
+      // Save connector type and namespaces in storage.
+      // The SIWX check can disconnect it, so it's only saved while it's still connected.
+      if (
+        approvedNamespaces &&
+        Object.keys(approvedNamespaces).length > 0 &&
+        this.isConnectorConnected(connector)
+      ) {
         await StorageUtil.setConnectedConnectors({
           type: connector.type,
           namespaces: Object.keys(approvedNamespaces)
@@ -157,7 +184,15 @@ export class AppKit {
     }
   }
 
-  private async processConnection(connector: WalletConnector, namespaces?: Namespaces) {
+  /**
+   * Binds the adapters to the connector, stores the connection, syncs the accounts and runs the SIWX check.
+   * @param options.requireAdapters - Throw when no adapter matches the namespaces, instead of only warning.
+   */
+  private async processConnection(
+    connector: WalletConnector,
+    namespaces?: Namespaces,
+    { requireAdapters = false }: { requireAdapters?: boolean } = {}
+  ) {
     if (!namespaces || Object.keys(namespaces).length === 0) {
       throw new Error('No namespaces provided');
     }
@@ -168,6 +203,12 @@ export class AppKit {
     const initializedAdapters = this.setupAdaptersAndSubscribe(connector, Object.keys(namespaces));
 
     if (initializedAdapters.length === 0) {
+      if (requireAdapters) {
+        throw new Error(
+          `No compatible adapters found for namespaces: ${Object.keys(namespaces).join(', ')}`
+        );
+      }
+
       console.warn('No compatible adapters found for namespaces:', Object.keys(namespaces));
 
       return;
@@ -176,10 +217,68 @@ export class AppKit {
     // Store the connection details
     this.setConnection(initializedAdapters, namespaces, walletInfo, properties);
 
-    // Sync accounts
-    await this.syncAccounts(initializedAdapters);
+    // Sync accounts. Balance and identity are fetched in the background.
+    this.syncAccounts(initializedAdapters);
+
+    // The derived connection state (activeAddress, isConnected) updates on the next microtask.
+    // Wait for it, so the SIWX check reads the new address.
+    await Promise.resolve();
 
     await SIWXUtil.initializeIfEnabled({ onDisconnect: this.disconnect, closeModal: true });
+  }
+
+  private isConnectorConnected(connector: WalletConnector): boolean {
+    return Array.from(ConnectionsController.state.connections.values()).some(
+      connection => connection.adapter.connector === connector
+    );
+  }
+
+  /**
+   * Undoes a connection that failed to set up after the wallet approved it, so the wallet doesn't keep
+   * an open session and ConnectionsController doesn't keep a half-set connection.
+   * Unlike AppKit.disconnect, it doesn't close the modal or reset the router, so the connecting view can show the error.
+   */
+  private async cleanUpFailedConnection(connector: WalletConnector, namespaces?: Namespaces) {
+    try {
+      const storedNamespace = Array.from(ConnectionsController.state.connections.keys()).find(
+        namespace =>
+          ConnectionsController.state.connections.get(namespace)?.adapter.connector === connector
+      );
+
+      if (storedNamespace) {
+        // Removes the listeners and connections of every namespace using this connector.
+        // The session is closed below, so the adapter doesn't close it here.
+        await ConnectionsController.disconnect(storedNamespace, false);
+      }
+
+      // Adapters bound to the connector but not stored yet.
+      // Their listeners are removed before closing the session, so its disconnect event doesn't run AppKit.disconnect.
+      const approvedNamespaces = Object.keys(namespaces ?? {});
+      this.adapters
+        .filter(
+          adapter =>
+            approvedNamespaces.includes(adapter.getSupportedNamespace()) &&
+            adapter.connector === connector
+        )
+        .forEach(adapter => {
+          adapter.removeAllListeners();
+          adapter.removeConnector();
+        });
+
+      if (!ConnectionsController.state.activeNamespace) {
+        ConnectionsController.setActiveNamespace(
+          OptionsController.state.defaultNetwork?.chainNamespace
+        );
+      }
+    } catch (error) {
+      LogController.sendError(error, 'AppKit.ts', 'cleanUpFailedConnection');
+    }
+
+    try {
+      await connector.disconnect();
+    } catch (error) {
+      LogController.sendError(error, 'AppKit.ts', 'cleanUpFailedConnection');
+    }
   }
 
   /**
@@ -321,6 +420,13 @@ export class AppKit {
   }
 
   async close() {
+    // Like AppKit web: the user has to switch to a supported network or disconnect
+    if (RouterUtil.isUnsupportedChainView()) {
+      ModalController.shake();
+
+      return;
+    }
+
     ModalController.close();
     const isSIWXRequired = SIWXUtil.getSIWX()?.getRequired?.();
 
@@ -331,16 +437,18 @@ export class AppKit {
       }
     }
 
-    if (RouterController.state.view === 'UnsupportedChain') {
-      return await this.disconnect();
-    }
-
     RouterUtil.checkOnRampBack();
     RouterUtil.checkSocialLoginBack();
     EventsController.sendWalletImpressions();
   }
 
   back() {
+    if (RouterUtil.isUnsupportedChainView()) {
+      ModalController.shake();
+
+      return;
+    }
+
     if (RouterController.state.history.length > 1) {
       RouterUtil.checkBack();
 
@@ -404,21 +512,35 @@ export class AppKit {
     return this.createWalletConnectConnector();
   }
 
-  private async createWalletConnectConnector() {
-    if (this.walletConnectConnector) {
-      return this.walletConnectConnector;
+  /**
+   * Returns the WalletConnect connector once it's initialized.
+   * Concurrent callers share the same initialization, and a failed one is discarded so the next call retries it.
+   * The connector instance is reused across retries, so a provider created by a previous attempt isn't recreated.
+   */
+  private createWalletConnectConnector(): Promise<WalletConnector> {
+    if (!this.walletConnectConnectorPromise) {
+      if (!this.walletConnectConnector) {
+        this.walletConnectConnector = new WalletConnectConnector({
+          projectId: this.projectId
+        });
+      }
+
+      const connector = this.walletConnectConnector;
+
+      this.walletConnectConnectorPromise = connector
+        .init({
+          storage: this.config.storage,
+          metadata: this.config.metadata,
+          logger: this.config.logger
+        })
+        .then(() => connector)
+        .catch(error => {
+          this.walletConnectConnectorPromise = undefined;
+          throw error;
+        });
     }
 
-    this.walletConnectConnector = new WalletConnectConnector({
-      projectId: this.projectId
-    });
-    await this.walletConnectConnector.init({
-      storage: this.config.storage,
-      metadata: this.config.metadata,
-      logger: this.config.logger
-    });
-
-    return this.walletConnectConnector;
+    return this.walletConnectConnectorPromise;
   }
 
   /**
@@ -426,44 +548,47 @@ export class AppKit {
    * This attempts to restore previous sessions.
    */
   private async initConnectors() {
-    ModalController.setLoading(true);
+    try {
+      // Always init the walletconnect connector. If it fails, the stored connections are kept
+      // for the next app start and connect() retries the initialization.
+      await this.createWalletConnectConnector();
 
-    //Always init the walletconnect connector
-    await this.createWalletConnectConnector();
+      const connectedConnectors = await StorageUtil.getConnectedConnectors();
+      if (connectedConnectors.length > 0) {
+        for (const connected of connectedConnectors) {
+          try {
+            const connector = await this.createConnector(connected.type);
 
-    const connectedConnectors = await StorageUtil.getConnectedConnectors();
-    if (connectedConnectors.length > 0) {
-      for (const connected of connectedConnectors) {
-        try {
-          const connector = await this.createConnector(connected.type);
+            const namespaces = connector.getNamespaces();
 
-          const namespaces = connector.getNamespaces();
+            await this.processConnection(connector, namespaces);
+          } catch (error) {
+            LogController.sendError(error, 'AppKit.ts', 'initializeConnector', {
+              connectorType: connected.type
+            });
+            await StorageUtil.removeConnectedConnectors(connected.type);
+          }
+        }
 
-          await this.processConnection(connector, namespaces);
-        } catch (error) {
-          LogController.sendError(error, 'AppKit.ts', 'initializeConnector', {
-            connectorType: connected.type
+        const address = ConnectionsController.state.activeAddress;
+        const walletInfo = ConnectionsController.state.walletInfo;
+        if (address) {
+          EventsController.sendEvent({
+            type: 'track',
+            event: 'CONNECT_SUCCESS',
+            address: CoreHelperUtil.getPlainAddress(address),
+            properties: {
+              name: walletInfo?.name ?? 'Unknown',
+              reconnect: true
+            }
           });
-          await StorageUtil.removeConnectedConnectors(connected.type);
         }
       }
-
-      const address = ConnectionsController.state.activeAddress;
-      const walletInfo = ConnectionsController.state.walletInfo;
-      if (address) {
-        EventsController.sendEvent({
-          type: 'track',
-          event: 'CONNECT_SUCCESS',
-          address: CoreHelperUtil.getPlainAddress(address),
-          properties: {
-            name: walletInfo?.name ?? 'Unknown',
-            reconnect: true
-          }
-        });
-      }
+    } catch (error) {
+      LogController.sendError(error, 'AppKit.ts', 'initConnectors');
+    } finally {
+      ModalController.setLoading(false);
     }
-
-    ModalController.setLoading(false);
   }
 
   private setupAdaptersAndSubscribe(
@@ -498,8 +623,8 @@ export class AppKit {
     return null;
   }
 
-  private async syncAccounts(adapters: BlockchainAdapter[]) {
-    adapters.forEach(async adapter => {
+  private syncAccounts(adapters: BlockchainAdapter[]) {
+    adapters.forEach(adapter => {
       const namespace = adapter.getSupportedNamespace();
       const connection = ConnectionsController.state.connections.get(namespace);
       const network = this.networks.find(
@@ -507,7 +632,9 @@ export class AppKit {
       );
 
       this.syncNativeBalance(adapter, network);
-      this.syncIdentity(namespace, connection);
+      this.syncIdentity(namespace, connection).catch(error =>
+        LogController.sendError(error, 'AppKit.ts', 'syncIdentity')
+      );
     });
   }
 
@@ -519,7 +646,9 @@ export class AppKit {
 
         if (addresses.length > 0) {
           addresses.forEach(address => {
-            adapter.getBalance({ address, network, tokens: this.config.tokens });
+            adapter
+              .getBalance({ address, network, tokens: this.config.tokens })
+              .catch(error => LogController.sendError(error, 'AppKit.ts', 'syncNativeBalance'));
           });
         }
       }
@@ -617,7 +746,7 @@ export class AppKit {
     wallet?: WalletInfo,
     properties?: ConnectionProperties
   ) {
-    adapters.forEach(async adapter => {
+    adapters.forEach(adapter => {
       const namespace = adapter.getSupportedNamespace();
       const namespaceDetails = approvedNamespaces[namespace];
       if (!namespaceDetails) return;
@@ -652,19 +781,27 @@ export class AppKit {
   }
 
   private subscribeToAdapterEvents(adapter: BlockchainAdapter): void {
-    adapter.on('accountsChanged', ({ accounts }) => {
+    // Connecting again on the same adapter (another connect, or restoring two connectors that share a
+    // namespace) calls this again. Drop the previous handlers first, so each event runs once.
+    this.adapterSubscriptions.get(adapter)?.();
+
+    const onAccountsChanged: AdapterEvents['accountsChanged'] = ({ accounts }) => {
       const namespace = adapter.getSupportedNamespace();
       ConnectionsController.updateAccounts(namespace, accounts);
-    });
+    };
 
-    adapter.on('chainChanged', async ({ chainId }) => {
-      const isSupported = this.networks.some(network => network.id?.toString() === chainId);
-      if (!isSupported) {
-        return this.navigate('UnsupportedChain');
-      }
-
+    const onChainChanged: AdapterEvents['chainChanged'] = async ({ chainId }) => {
       const namespace = adapter.getSupportedNamespace();
       const chain = `${namespace}:${chainId}` as CaipNetworkId;
+
+      const isSupported = this.networks.some(network => network.id?.toString() === chainId);
+      if (!isSupported) {
+        // Store the wallet's real network so AppKit doesn't keep showing the previous one
+        ConnectionsController.setActiveNetwork(namespace, chain);
+        SendController.resetState();
+
+        return this.navigate('UnsupportedChain');
+      }
 
       ConnectionsController.setActiveNetwork(namespace, chain);
 
@@ -694,16 +831,29 @@ export class AppKit {
         caipAddress: address,
         closeModal
       });
-    });
+    };
 
-    adapter.on('disconnect', () => {
+    const onDisconnect: AdapterEvents['disconnect'] = () => {
       const namespace = adapter.getSupportedNamespace();
       this.disconnect(namespace, false);
-    });
+    };
 
-    adapter.on('balanceChanged', ({ address, balance }) => {
+    const onBalanceChanged: AdapterEvents['balanceChanged'] = ({ address, balance }) => {
       const namespace = adapter.getSupportedNamespace();
       ConnectionsController.updateBalance(namespace, address, balance);
+    };
+
+    adapter.on('accountsChanged', onAccountsChanged);
+    adapter.on('chainChanged', onChainChanged);
+    adapter.on('disconnect', onDisconnect);
+    adapter.on('balanceChanged', onBalanceChanged);
+
+    this.adapterSubscriptions.set(adapter, () => {
+      adapter.off('accountsChanged', onAccountsChanged);
+      adapter.off('chainChanged', onChainChanged);
+      adapter.off('disconnect', onDisconnect);
+      adapter.off('balanceChanged', onBalanceChanged);
+      this.adapterSubscriptions.delete(adapter);
     });
   }
 
@@ -863,11 +1013,12 @@ export class AppKit {
   }
 
   private navigate = (routeName: RouterControllerState['view']) => {
-    if (RouterController.state.view === routeName) {
-      return;
-    }
-
     if (ModalController.state.open) {
+      // Closing the modal doesn't reset the router, so only skip when the view is actually shown
+      if (RouterController.state.view === routeName) {
+        return;
+      }
+
       RouterController.push(routeName);
     } else {
       ModalController.open({ view: routeName });

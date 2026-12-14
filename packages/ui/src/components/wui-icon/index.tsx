@@ -1,3 +1,4 @@
+import type { ReactElement } from 'react';
 import type { SvgProps } from 'react-native-svg';
 import type { ColorType, IconType, SizeType, ThemeKeys } from '../../utils/TypesUtil';
 
@@ -66,7 +67,7 @@ import XSvg from '../../assets/svg/X';
 import { useTheme } from '../../hooks/useTheme';
 import { IconSize } from '../../utils/ThemeUtil';
 
-const svgOptions: Record<IconType, (props: SvgProps) => JSX.Element> = {
+const svgOptions: Record<IconType, (props: SvgProps) => ReactElement> = {
   allWallets: AllWalletsSvg,
   apple: AppleSvg,
   arrowBottom: ArrowBottomSvg,

@@ -5,9 +5,11 @@ import type {
   WalletInfo
 } from '@reown/appkit-common-react-native';
 import type nacl from 'tweetnacl';
-import type { Connection } from '@solana/web3.js';
+import type { Rpc, SolanaRpcApi } from '@solana/kit';
 
 // --- From helpers ---
+
+export type SolanaRpc = Rpc<SolanaRpcApi>;
 
 export interface TokenInfo {
   address: string;
@@ -18,7 +20,7 @@ export interface TokenInfo {
 }
 
 export type SPLTokenTransactionArgs = {
-  connection: Connection;
+  rpc: SolanaRpc;
   fromAddress: string;
   toAddress: string;
   amount: number;
@@ -61,8 +63,10 @@ export interface DecryptedConnectData {
 }
 
 export interface DeeplinkProviderConfig {
+  /** The app's redirect link (`metadata.redirect`), sent as `redirect_link`. */
   appScheme: string;
-  dappUrl: string;
+  /** Sent as `app_url` with the `connect` request. Each connector decides its value. */
+  appUrl: string;
   storage: Storage;
   cluster?: Cluster;
   dappEncryptionKeyPair: nacl.BoxKeyPair;
