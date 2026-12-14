@@ -27,6 +27,19 @@ type RebuildableConstructor = {
   deserialize?: (bytes: Uint8Array) => unknown;
 };
 
+function bytesEqual(a: ArrayLike<number>, b: ArrayLike<number>): boolean {
+  if (a.length !== b.length) {
+    return false;
+  }
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
 function isSerializable(transaction: SignableTransaction): transaction is SerializableTransaction {
   return typeof (transaction as SerializableTransaction).serialize === 'function';
 }
@@ -58,7 +71,14 @@ export function fromSignedWireBytes<T extends SignableTransaction>(
   }
 
   if (isKitTransaction(original)) {
-    return getTransactionDecoder().decode(bytes) as T;
+    const signed = getTransactionDecoder().decode(bytes);
+    if (!bytesEqual(signed.messageBytes, original.messageBytes)) {
+      return signed as T;
+    }
+
+    // Same message: keep the caller's other fields, such as the `lifetimeConstraint` that
+    // `compileTransaction` adds and the decoder can't rebuild
+    return Object.freeze({ ...original, signatures: signed.signatures }) as T;
   }
 
   // Use the caller's own class: `VersionedTransaction.deserialize` or `Transaction.from`
@@ -67,7 +87,7 @@ export function fromSignedWireBytes<T extends SignableTransaction>(
     return constructor.deserialize(bytes) as T;
   }
   if (typeof constructor.from === 'function') {
-    return constructor.from(Buffer.from(bytes)) as T;
+    return constructor.from(bytes) as T;
   }
 
   throw new Error('unsupported transaction type');
@@ -107,7 +127,7 @@ export function withFeePayerSignature<T extends SignableTransaction>(
 
   const legacy = original as unknown as LegacyTransactionLike;
   if (legacy.feePayer && typeof legacy.addSignature === 'function') {
-    legacy.addSignature(legacy.feePayer, Buffer.from(signature));
+    legacy.addSignature(legacy.feePayer, signature);
   }
 
   return original;

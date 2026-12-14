@@ -1,4 +1,6 @@
 import nacl from 'tweetnacl';
+import bs58 from 'bs58';
+import { Buffer } from 'buffer';
 import { DeeplinkProvider } from '../providers/DeeplinkProvider';
 import {
   createFakeWallet,
@@ -196,6 +198,57 @@ describe('DeeplinkProvider', () => {
       await flushPromises();
       expect(pending.status).toBe('resolved');
       expect(pending.value).toEqual({ signature: 'sig' });
+    });
+  });
+
+  describe('encrypted payloads', () => {
+    const TEXT = 'héllo 👋 ñandú';
+
+    const signMessage = async (message: string | Uint8Array) => {
+      await connect();
+      const pending = track(
+        provider.request<Record<string, unknown>>({
+          method: 'solana_signMessage',
+          params: { message }
+        })
+      );
+      await flushPromises();
+
+      return pending;
+    };
+
+    it('sends a text message as UTF-8 bytes the wallet can decrypt', async () => {
+      await signMessage(TEXT);
+
+      expect(wallet.readRequestPayload(lastOpenedUrl())).toEqual({
+        message: bs58.encode(Buffer.from(TEXT, 'utf8')),
+        session: 'session-1',
+        display: 'utf8'
+      });
+    });
+
+    it('sends a byte message as is', async () => {
+      const bytes = Uint8Array.from([0, 1, 2, 250, 255]);
+      await signMessage(bytes);
+
+      expect(wallet.readRequestPayload(lastOpenedUrl()).message).toBe(bs58.encode(bytes));
+    });
+
+    it('keeps a base58 message unchanged', async () => {
+      const message = bs58.encode(Buffer.from(TEXT, 'utf8'));
+      await signMessage(message);
+
+      expect(wallet.readRequestPayload(lastOpenedUrl()).message).toBe(message);
+    });
+
+    it('decrypts a wallet reply with non-ASCII text', async () => {
+      const pending = await signMessage(TEXT);
+
+      env.sendUrl(wallet.signReply(lastOpenedUrl(), { signature: 'sig', note: TEXT }));
+      await flushPromises();
+
+      expect(pending.status).toBe('resolved');
+      expect(pending.value).toEqual({ signature: 'sig', note: TEXT });
     });
   });
 

@@ -491,37 +491,37 @@ describe('SolanaAdapter', () => {
     });
   });
 
-  // Wire bytes of an unsigned 1,000-lamport transfer from the sender, built with @solana/kit
-  const transferBytes = (version: 'legacy' | 0) =>
-    toBytes(
-      getTransactionEncoder().encode(
-        compileTransaction(
-          pipe(
-            createTransactionMessage({ version }),
-            m => setTransactionMessageFeePayer(kitAddress(ADDRESSES.sender), m),
-            m =>
-              setTransactionMessageLifetimeUsingBlockhash(
-                {
-                  blockhash: BLOCKHASH as Blockhash,
-                  lastValidBlockHeight: BigInt(LAST_VALID_BLOCK_HEIGHT)
-                },
-                m
-              ),
-            m =>
-              appendTransactionMessageInstructions(
-                [
-                  getTransferSolInstruction({
-                    source: createNoopSigner(kitAddress(ADDRESSES.sender)),
-                    destination: kitAddress(ADDRESSES.recipient),
-                    amount: 1_000n
-                  })
-                ],
-                m
-              )
+  // Unsigned 1,000-lamport transfer from the sender, compiled with @solana/kit
+  const compiledTransfer = (version: 'legacy' | 0) =>
+    compileTransaction(
+      pipe(
+        createTransactionMessage({ version }),
+        m => setTransactionMessageFeePayer(kitAddress(ADDRESSES.sender), m),
+        m =>
+          setTransactionMessageLifetimeUsingBlockhash(
+            {
+              blockhash: BLOCKHASH as Blockhash,
+              lastValidBlockHeight: BigInt(LAST_VALID_BLOCK_HEIGHT)
+            },
+            m
+          ),
+        m =>
+          appendTransactionMessageInstructions(
+            [
+              getTransferSolInstruction({
+                source: createNoopSigner(kitAddress(ADDRESSES.sender)),
+                destination: kitAddress(ADDRESSES.recipient),
+                amount: 1_000n
+              })
+            ],
+            m
           )
-        )
       )
     );
+
+  // Wire bytes of the same transfer
+  const transferBytes = (version: 'legacy' | 0) =>
+    toBytes(getTransactionEncoder().encode(compiledTransfer(version)));
 
   // Public API: apps can call `signTransaction` with @solana/web3.js objects and get the same kind back.
   describe('signTransaction with @solana/web3.js-style transactions', () => {
@@ -597,6 +597,19 @@ describe('SolanaAdapter', () => {
         const bytes = toBytes(getTransactionEncoder().encode(signed));
         expect(verifySenderSignature(decodeTransaction(bytes))).toBe(true);
       });
+
+      it.each(WALLET_KINDS)(
+        'keeps the lifetime of a compiled @solana/kit transaction (%s)',
+        async kind => {
+          connect(kind, responseFormat);
+          const transaction = compiledTransfer(0);
+
+          const signed = await adapter.signTransaction(transaction, createNetwork(rpc.url));
+
+          expect(signed.lifetimeConstraint).toEqual(transaction.lifetimeConstraint);
+          expect(signed.signatures[kitAddress(ADDRESSES.sender)]).toBeTruthy();
+        }
+      );
 
       it.each(WALLET_KINDS)('signs wire-format bytes (%s)', async kind => {
         connect(kind, responseFormat);

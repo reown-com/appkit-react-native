@@ -135,6 +135,22 @@ export function createFakeWallet({
       }).toString()}`;
     },
 
+    /** Decrypts the payload of a request the app opened, as the wallet would. */
+    readRequestPayload(requestUrl: string) {
+      const params = getParams(requestUrl);
+      const opened = nacl.box.open(
+        bs58.decode(params.get('payload')!),
+        bs58.decode(params.get('nonce')!),
+        bs58.decode(params.get('dapp_encryption_public_key')!),
+        walletKeyPair.secretKey
+      );
+      if (!opened) {
+        throw new Error('Could not decrypt the request payload');
+      }
+
+      return JSON.parse(Buffer.from(opened).toString('utf8'));
+    },
+
     /** The redirect for an approved signing request. */
     signReply(requestUrl: string, result: unknown) {
       const dappPublicKey = getParams(requestUrl).get('dapp_encryption_public_key')!;
