@@ -147,7 +147,7 @@ export const ApiController = {
         walletData = walletData.filter(({ id }) => !excludeWalletIds.includes(id));
       }
 
-      const results = await CoreHelperUtil.checkInstalledInBatches(walletData);
+      const results = await CoreHelperUtil.checkInstalledWallets(walletData);
       const installed = results.filter(({ isInstalled }) => isInstalled).map(({ id }) => id);
       const chains = CoreHelperUtil.getRequestedCaipNetworkIds();
 
@@ -186,7 +186,7 @@ export const ApiController = {
       // Collect custom installed wallets
       let customInstalledWallets: CustomWallet[] = [];
       if (customWallets?.length) {
-        const customResults = await CoreHelperUtil.checkInstalledInBatches(customWallets);
+        const customResults = await CoreHelperUtil.checkInstalledWallets(customWallets);
         const customInstalled = customResults
           .filter(({ isInstalled }) => isInstalled)
           .map(({ id }) => id);

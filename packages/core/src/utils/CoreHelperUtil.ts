@@ -57,6 +57,32 @@ async function isAppInstalledIos(deepLink?: string): Promise<boolean> {
   }
 }
 
+/**
+ * Returns the id the platform checks for a wallet: the bare iOS scheme or the Android package name.
+ */
+function getPlatformAppId(wallet: DataWallet): string | undefined {
+  if (Platform.OS === 'ios') {
+    return getIosScheme(wallet.ios_schema);
+  }
+
+  if (Platform.OS === 'android') {
+    return wallet.android_app_id?.trim() || undefined;
+  }
+
+  return undefined;
+}
+
+/**
+ * Batch lookup from `@walletconnect/react-native-compat` (>= 2.26.2). It is only set when compat's
+ * native module provides it, so older compat versions and `expo-application` don't have it.
+ */
+function getInstalledAppsFn(): ((ids: string[]) => Promise<unknown>) | undefined {
+  //@ts-ignore
+  const fn = global?.Application?.getInstalledApps;
+
+  return typeof fn === 'function' ? fn : undefined;
+}
+
 async function isAppInstalledAndroid(packageName?: string): Promise<boolean> {
   try {
     //@ts-ignore
@@ -350,6 +376,40 @@ export const CoreHelperUtil = {
     }
 
     return results;
+  },
+
+  /**
+   * Checks which wallets are installed with a single native call when compat provides
+   * `getInstalledApps`, instead of one `isAppInstalled` call per wallet. Falls back to
+   * `checkInstalledInBatches` when it isn't available, rejects or returns something unexpected.
+   */
+  async checkInstalledWallets(
+    wallets: DataWallet[] = []
+  ): Promise<{ id: string; isInstalled: boolean }[]> {
+    const getInstalledApps = getInstalledAppsFn();
+    if (!wallets.length || !getInstalledApps) {
+      return CoreHelperUtil.checkInstalledInBatches(wallets);
+    }
+
+    try {
+      const appIds = wallets.map(getPlatformAppId);
+      const uniqueAppIds = [...new Set(appIds.filter((id): id is string => !!id))];
+      const installedAppIds = uniqueAppIds.length ? await getInstalledApps(uniqueAppIds) : [];
+
+      if (!Array.isArray(installedAppIds)) {
+        return CoreHelperUtil.checkInstalledInBatches(wallets);
+      }
+
+      const installed = new Set(installedAppIds);
+
+      return wallets.map((wallet, index) => {
+        const appId = appIds[index];
+
+        return { id: wallet.id, isInstalled: !!appId && installed.has(appId) };
+      });
+    } catch {
+      return CoreHelperUtil.checkInstalledInBatches(wallets);
+    }
   },
 
   isValidEmail(email: string) {

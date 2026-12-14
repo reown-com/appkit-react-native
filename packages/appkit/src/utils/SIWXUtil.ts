@@ -290,7 +290,12 @@ export const SIWXUtil = {
     );
 
     if (result?.auths?.length) {
-      const sessions = result.auths.map<SIWXSession>(cacao => {
+      const sessions = result.auths.map<SIWXSession>(authCacao => {
+        // `aud` became optional in @walletconnect/types (after 2.21), but SIWXSession requires it
+        const cacao = {
+          ...authCacao,
+          p: { ...authCacao.p, aud: authCacao.p.aud ?? siwxMessage.uri }
+        };
         const message = universalProvider.client.formatAuthMessage({
           request: cacao.p,
           iss: cacao.p.iss

@@ -1,4 +1,4 @@
-import { Linking } from 'react-native';
+import { Linking, Platform } from 'react-native';
 import type { DataWallet, SocialProvider } from '@reown/appkit-common-react-native';
 
 import { CoreHelperUtil } from '../../utils/CoreHelperUtil';
@@ -250,6 +250,131 @@ describe('CoreHelperUtil', () => {
     it('should return an empty array for no wallets', async () => {
       await expect(runBatches([])).resolves.toEqual([]);
       await expect(runBatches(undefined)).resolves.toEqual([]);
+    });
+  });
+
+  describe('checkInstalledWallets', () => {
+    const globalAny = global as any;
+    const originalApplication = globalAny.Application;
+    const originalOS = Platform.OS;
+
+    afterEach(() => {
+      jest.restoreAllMocks();
+      globalAny.Application = originalApplication;
+      (Platform as any).OS = originalOS;
+    });
+
+    it('should check all wallets with a single getInstalledApps call on iOS', async () => {
+      const getInstalledApps = jest.fn().mockResolvedValue(['metamask', 'zerion']);
+      const isAppInstalled = jest.fn();
+      globalAny.Application = { getInstalledApps, isAppInstalled };
+
+      const results = await CoreHelperUtil.checkInstalledWallets([
+        { id: 'mm', ios_schema: 'metamask://' },
+        { id: 'trust', ios_schema: 'trust://' },
+        { id: 'zerion', ios_schema: 'zerion' },
+        { id: 'none' }
+      ]);
+
+      expect(getInstalledApps).toHaveBeenCalledTimes(1);
+      expect(getInstalledApps).toHaveBeenCalledWith(['metamask', 'trust', 'zerion']);
+      expect(isAppInstalled).not.toHaveBeenCalled();
+      expect(results).toEqual([
+        { id: 'mm', isInstalled: true },
+        { id: 'trust', isInstalled: false },
+        { id: 'zerion', isInstalled: true },
+        { id: 'none', isInstalled: false }
+      ]);
+    });
+
+    it('should use Android package names on Android', async () => {
+      (Platform as any).OS = 'android';
+      const getInstalledApps = jest.fn().mockResolvedValue(['io.metamask']);
+      globalAny.Application = { getInstalledApps };
+
+      const results = await CoreHelperUtil.checkInstalledWallets([
+        { id: 'mm', ios_schema: 'metamask://', android_app_id: ' io.metamask ' },
+        { id: 'trust', android_app_id: 'com.wallet.crypto.trustapp' },
+        { id: 'ios-only', ios_schema: 'zerion://' }
+      ]);
+
+      expect(getInstalledApps).toHaveBeenCalledWith(['io.metamask', 'com.wallet.crypto.trustapp']);
+      expect(results.filter(r => r.isInstalled).map(r => r.id)).toEqual(['mm']);
+    });
+
+    it('should send each app id once when wallets share it', async () => {
+      const getInstalledApps = jest.fn().mockResolvedValue(['metamask']);
+      globalAny.Application = { getInstalledApps };
+
+      const results = await CoreHelperUtil.checkInstalledWallets([
+        { id: 'a', ios_schema: 'metamask://' },
+        { id: 'b', ios_schema: 'metamask://wc' }
+      ]);
+
+      expect(getInstalledApps).toHaveBeenCalledWith(['metamask']);
+      expect(results.every(r => r.isInstalled)).toBe(true);
+    });
+
+    it('should not call native code when no wallet has an app id', async () => {
+      const getInstalledApps = jest.fn();
+      globalAny.Application = { getInstalledApps };
+
+      const results = await CoreHelperUtil.checkInstalledWallets([{ id: 'a' }, { id: 'b' }]);
+
+      expect(getInstalledApps).not.toHaveBeenCalled();
+      expect(results).toEqual([
+        { id: 'a', isInstalled: false },
+        { id: 'b', isInstalled: false }
+      ]);
+    });
+
+    it('should fall back to checkInstalledInBatches when getInstalledApps is not available', async () => {
+      const isAppInstalled = jest.fn(async (scheme: string) => scheme === 'trust');
+      globalAny.Application = { isAppInstalled };
+      const batchSpy = jest.spyOn(CoreHelperUtil, 'checkInstalledInBatches');
+      const wallets = [
+        { id: 'mm', ios_schema: 'metamask://' },
+        { id: 'trust', ios_schema: 'trust://' }
+      ];
+
+      const results = await CoreHelperUtil.checkInstalledWallets(wallets);
+
+      expect(batchSpy).toHaveBeenCalledWith(wallets);
+      expect(results.filter(r => r.isInstalled).map(r => r.id)).toEqual(['trust']);
+    });
+
+    it.each([
+      ['rejects', () => Promise.reject(new Error('boom'))],
+      [
+        'throws',
+        () => {
+          throw new Error('boom');
+        }
+      ],
+      ['resolves a non-array', () => Promise.resolve(null)]
+    ])('should fall back to per-wallet checks when getInstalledApps %s', async (_, impl) => {
+      const isAppInstalled = jest.fn(async (scheme: string) => scheme === 'metamask');
+      globalAny.Application = { getInstalledApps: jest.fn(impl), isAppInstalled };
+
+      const results = await CoreHelperUtil.checkInstalledWallets([
+        { id: 'mm', ios_schema: 'metamask://' },
+        { id: 'trust', ios_schema: 'trust://' }
+      ]);
+
+      expect(isAppInstalled).toHaveBeenCalledTimes(2);
+      expect(results).toEqual([
+        { id: 'mm', isInstalled: true },
+        { id: 'trust', isInstalled: false }
+      ]);
+    });
+
+    it('should return an empty array for no wallets', async () => {
+      const getInstalledApps = jest.fn();
+      globalAny.Application = { getInstalledApps };
+
+      await expect(CoreHelperUtil.checkInstalledWallets([])).resolves.toEqual([]);
+      await expect(CoreHelperUtil.checkInstalledWallets(undefined)).resolves.toEqual([]);
+      expect(getInstalledApps).not.toHaveBeenCalled();
     });
   });
 });
