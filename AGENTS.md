@@ -1,115 +1,78 @@
 # AppKit React Native SDK
 
-**AppKit React Native** is a multichain web3 SDK by Reown that connects React Native apps to crypto wallets and blockchains: wallet connections via the WalletConnect protocol plus custom connectors (Coinbase, Phantom, etc.), EVM / Solana / Bitcoin support, SIWX authentication, swaps, on-ramp, and a prebuilt themeable modal UI.
+Multichain web3 SDK by Reown that connects React Native apps to wallets (WalletConnect plus custom connectors like Coinbase and Phantom) on EVM, Solana and Bitcoin, with a prebuilt themeable modal.
 
-Tech stack: React Native 0.72+ (repo dev environment and sample apps on 0.88 / React 19), TypeScript 5.9 (6.0 in `apps/native`), Valtio, WalletConnect v2, ethers.js / wagmi, Solana Web3.js.
+The published SDK supports React Native >=0.72 and React >=18, while the repo and sample apps run on RN 0.88 / React 19: don't rely on APIs newer than the supported range.
 
-Public (consumer-facing) documentation: https://docs.reown.com/appkit/react-native/core/installation — useful for checking the documented public API when changing SDK behavior.
+Public docs (check them when changing public API behavior): https://docs.reown.com/appkit/react-native/core/installation
 
-## Monorepo Structure
+## Repo layout
 
-```
-packages/
-├── core/        # Controllers, utilities, business logic (@reown/appkit-core-react-native)
-├── appkit/      # Main SDK entry: hooks, modal, views, partials (@reown/appkit-react-native)
-├── ui/          # Reusable UI components (@reown/appkit-ui-react-native)
-├── common/      # Shared types, constants, network definitions (@reown/appkit-common-react-native)
-├── ethers/      # EVM adapter using ethers.js
-├── wagmi/       # EVM adapter using wagmi
-├── solana/      # Solana adapter
-├── bitcoin/     # Bitcoin adapter
-├── coinbase/    # Coinbase wallet connector
-└── cli/         # CLI tools
-
-apps/
-├── native/      # Example React Native Expo app (yarn ios / yarn android)
-└── gallery/     # UI component showcase (Storybook)
-
-examples/
-└── expo-multichain/  # Standalone npm example app — NOT part of the yarn workspace,
-                      # so yarn build/test don't cover it. Has its own package-lock.json.
-```
+- `packages/*` — published packages (`core`, `appkit`, `ui`, `common`, adapters `ethers` / `wagmi` / `solana` / `bitcoin`, `coinbase` connector, `cli`).
+- `apps/native` — Expo sample app (`yarn ios` / `yarn android`); `apps/gallery` — Storybook for UI components.
+- `examples/expo-multichain` — standalone npm app, **not** part of the yarn workspace (own `package-lock.json`), so `yarn build` / `yarn test` don't cover it.
 
 ## Architecture
 
-- **Controllers** (Valtio reactive state) in `packages/core/src/controllers/`: `ModalController`, `RouterController`, `ConnectionsController`, `SwapController`, `SendController`, `TransactionsController`, etc. Views subscribe via `useSnapshot(ControllerState)`.
-- **Adapters** — blockchain-specific implementations of the `BlockchainAdapter` interface: ethers/wagmi (EVM), solana, bitcoin.
-- **Connectors** — wallet connection methods: `WalletConnectConnector` (default) plus custom ones (Coinbase, Phantom).
-- **Namespaces / CAIP** — CAIP-style chain identifiers (`eip155:1`) and addresses (`eip155:1:0x...`).
-- **Routing** — `RouterController` navigates between views in `packages/appkit/src/views/`; the up-to-date list of route ids lives in `RouterControllerState` (`packages/core/src/controllers/RouterController.ts`).
+- **Controllers** — Valtio state in `packages/core/src/controllers/`; views read them with `useSnapshot(ControllerState)`.
+- **Adapters** implement `BlockchainAdapter` per chain family; **connectors** are wallet connection methods (`WalletConnectConnector` by default).
+- Chains and accounts use CAIP ids (`eip155:1`, `eip155:1:0x...`).
+- **Routing** — `RouterController` switches between views in `packages/appkit/src/views/`; route ids live in `RouterControllerState`.
 
-Key files:
+## UI
 
-```
-packages/appkit/src/AppKit.ts          # Main SDK class
-packages/appkit/src/hooks/             # useAppKit, useAccount, etc.
-packages/core/src/controllers/         # State management controllers
-packages/common/src/                   # Shared types and network definitions
-packages/ethers/src/adapter.ts         # EVM adapter implementation
-```
-
-## UI System
-
-The UI layer is split between two packages:
-
-- `packages/ui/src/` — the reusable library: `components/` (base primitives, `wui-*` names), `composites/` (feature-rich components like Button, ListItem, InputText), `layout/` (`FlexView`, `Overlay`, `Separator`), `hooks/` (`useTheme`, `useAnimatedValue`, `useCustomDimensions`), `utils/` (ThemeUtil holds all color/spacing/typography tokens), `assets/` (SVG icons).
-- `packages/appkit/src/` — AppKit-specific UI: `modal/`, `views/` (route views), `partials/` (`w3m-*` composites like header, snackbar, QR code).
-
-### UI Guidelines
+Base components (`wui-*`) live in `packages/ui`; AppKit-specific views and partials (`w3m-*`) in `packages/appkit`.
 
 1. **Use existing components** — never create custom primitives; use the `wui-*` components.
-2. **Follow the theme system** — all colors come from `useTheme()`; no hardcoded hex values. Works in both light and dark mode — test both.
+2. **Follow the theme system** — all colors come from `useTheme()`; no hardcoded hex values. Check both light and dark mode.
 3. **Use FlexView** — prefer it over `View`; it supports `gap` and padding arrays (`padding={['l', 'xl', 's', 'xl']}` = [top, right, bottom, left]).
-4. **Use design tokens** — spacing ('xs', 's', 'm', …), border radius, and typography variants ('paragraph-500', 'small-400', …) are defined in `packages/ui/src/utils/ThemeUtil.ts`; don't use raw pixel values.
-5. **Animations** — React Native `Animated` API; native driver for opacity/transforms, `useNativeDriver: false` only for unsupported properties like colors. Use the `useAnimatedValue` hook for press-state color transitions.
-6. **Memoize list items** — `React.memo` with a custom comparison for expensive list items.
+4. **Use design tokens** — spacing, border radius and typography variants are defined in `packages/ui/src/utils/ThemeUtil.ts`; don't use raw pixel values.
 
-When building a view, copy the pattern of an existing one in `packages/appkit/src/views/` (useSnapshot + useCustomDimensions + FlexView).
+When building a view, copy the pattern of an existing one in `packages/appkit/src/views/`.
 
 ## Development
 
-```bash
-yarn install          # Install dependencies
-yarn ios              # Run example on iOS simulator
-yarn android          # Run example on Android emulator
-yarn build            # Build all packages
-```
+Running the sample app needs a Reown project ID: copy `apps/native/.env.example` to `apps/native/.env` and set `EXPO_PUBLIC_PROJECT_ID` (create one at https://dashboard.reown.com). Unit tests and builds need no setup.
 
-Running the example app requires a Reown ProjectID: copy `apps/native/.env.example` to `apps/native/.env` and set `EXPO_PUBLIC_PROJECT_ID` (create one at https://dashboard.reown.com). Unit tests and builds need no environment setup.
-
-**Before pushing any solution, always run:**
+**Before pushing, run** (CI runs the same checks):
 
 ```bash
-yarn format   # Prettier
-yarn lint     # ESLint
-yarn test     # Jest
+yarn format
+yarn lint
+yarn typecheck
+yarn test
 ```
 
-### Testing changes
-
-- Unit tests live in each package's `src/__tests__/`. Run one package's tests with `yarn workspace @reown/appkit-<name>-react-native test` (faster than the root `yarn test`).
-- Jest mocks are shared via `jest-shared-setup.ts`, imported as `@shared-jest-setup` in each package's `jest-setup.ts` — read `TESTING.md` before adding mocks; put shared mocks there, package-specific ones in the package's `jest-setup.ts`.
-- New logic in controllers/utils/adapters should come with unit tests following the existing patterns in the package's `__tests__/` folder.
-- E2E (Playwright) tests live in `apps/native/tests/`; run them with `yarn playwright:test` from the root (CI runs them on every PR via `.github/workflows/e2e.yml`; tests that only pass on retry are reported as flaky in the job summary). See `TESTING.md` for details.
-- Maestro flows for the native example app live in `examples/expo-multichain/.maestro/`. CI (`.github/workflows/expo-ci-cd.yml`) runs them on Android and iOS for every push to a PR against `develop`/`main` that touches `packages/**`, and on manual `workflow_dispatch`. Update the flows when you change UI labels or test IDs they rely on.
-- Manual verification: run the example app (`yarn ios` / `yarn android`) for SDK behavior, and `apps/gallery` (Storybook) for isolated UI component changes.
+- Unit tests live in each package's `src/__tests__/`. Run one package with `yarn workspace @reown/appkit-<name>-react-native test`.
+- Read `TESTING.md` before adding Jest mocks: shared mocks go in `jest-shared-setup.ts`, package-specific ones in the package's `jest-setup.ts`. It also covers the Playwright E2E tests in `apps/native/tests/`, which CI runs on every PR.
+- Maestro flows in `examples/expo-multichain/.maestro/` run locally only. Update them when you change UI labels or test IDs they rely on.
 
 Rules:
 
-- Follow existing code style; do not deviate from established patterns.
 - The SDK must work in both **Expo** and **React Native CLI** projects.
 - **Keep third-party dependencies minimal** — avoid new libraries; justify any that are absolutely necessary.
 - Conventional commits: `fix:`, `feat:`, `refactor:`, `docs:`, `test:`, `chore:`.
 - Changesets: a changeset must list **all published packages** (they are versioned together), not only the one you changed. Exception: `@reown/appkit-react-native-cli` is versioned separately — include it only when the CLI itself changes.
 
-## Dependency Updates / Dependabot
+## Branches and releases
 
-1. **Direct dependencies** — update the version in the `package.json` that declares it (e.g. storybook in `apps/gallery/package.json`), not via root resolutions.
-2. **Transitive dependencies** — use root `resolutions` (yarn workspaces) or the package's `overrides` field (npm packages like `examples/expo-multichain`).
-3. **Lockfiles** — run `yarn install` at root for `yarn.lock`; run `npm install` inside `examples/expo-multichain` for its `package-lock.json`. Verify that example still bundles with `npx expo export`.
-4. **Related packages** — update families together (e.g. `storybook` + all `@storybook/*` addons to the same version).
-5. **Never bump major versions** — patch/minor only.
-6. Run `yarn format` before committing.
+- `main` is the only long-lived branch: branch from it and open PRs against it.
+- Every merge to `main` updates the open `chore: version packages` PR (from `changeset-release/main`) and publishes a `canary` to npm. Merging that PR publishes the release.
+- Each release gets a git tag and a GitHub Release per package (e.g. `@reown/appkit-react-native@2.0.6`).
+
+### Hotfixes
+
+- If `main` can be released, fix it there and merge the version PR like any release.
+- Otherwise, branch `release/<major>.<minor>.x` from the release tag, merge the fix (with its changeset) into it, then run the **Hotfix Release** workflow (`.github/workflows/hotfix-release.yml`) from `main` with that branch as its `branch` input (older tags don't contain the workflow, so don't dispatch it on the branch). It versions, tests, publishes and pushes the version commit and tags.
+- Its `dist-tag` input is `latest` only when the branch is the newest published line; otherwise use a tag for the line (e.g. `v2-0`). The workflow fails if `latest` would point to a version older than the current one, or if every version is already on npm.
+- `dry-run` is on by default: it versions, checks and tests without publishing or pushing. Run it once, then again with `dry-run` off to publish.
+- Bring the fix back to `main`: merge the whole release branch when you published with `latest` (so `main` has the bumped versions and changelogs), or cherry-pick the fix when it was an older line.
+
+## Dependency updates / Dependabot
+
+- Direct dependencies: bump the version in the `package.json` that declares it. Transitive ones: root `resolutions` (yarn) or `overrides` in `examples/expo-multichain`.
+- Update related packages together (e.g. `storybook` and all `@storybook/*`). Patch/minor only, never major.
+- Refresh lockfiles: `yarn install` at the root; `npm install` in `examples/expo-multichain`, then check it still bundles with `npx expo export`.
 
 ## Pull Requests
 
