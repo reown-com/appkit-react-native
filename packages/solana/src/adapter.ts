@@ -17,6 +17,7 @@ import {
   getBase64EncodedWireTransaction
 } from '@solana/kit';
 import { toBytes } from './utils/bytes';
+import { normalizeBase64 } from './utils/base64';
 import { createSendTransaction } from './utils/createSendTransaction';
 import { createSPLTokenTransaction } from './utils/createSPLTokenTransaction';
 import {
@@ -121,7 +122,9 @@ export class SolanaAdapter extends SolanaBaseAdapter {
         isDeeplinkProvider ? getBase58Decoder().decode(bytes) : getBase64Decoder().decode(bytes);
       const decode = (value: string) =>
         toBytes(
-          isDeeplinkProvider ? getBase58Encoder().encode(value) : getBase64Encoder().encode(value)
+          isDeeplinkProvider
+            ? getBase58Encoder().encode(value)
+            : getBase64Encoder().encode(normalizeBase64(value))
         );
 
       const result = (await provider.request(

@@ -567,6 +567,24 @@ describe('SolanaAdapter', () => {
       expect(verifySenderSignature(decodeTransaction(signed.serialize()))).toBe(true);
     });
 
+    it('accepts a base64 reply with line breaks or the URL-safe alphabet', async () => {
+      const wallet = connect('walletconnect', 'transaction');
+      const sign = wallet.request.getMockImplementation()!;
+      wallet.request.mockImplementationOnce(async (...args) => {
+        const reply = await sign(...args);
+        const wrapped = reply
+          .transaction!.replace(/\+/g, '-')
+          .replace(/\//g, '_')
+          .replace(/(.{76})/g, '$1\n');
+
+        return { transaction: wrapped };
+      });
+
+      const signed = await adapter.signTransaction(legacyTransaction(), createNetwork(rpc.url));
+
+      expect(verifySenderSignature(decodeTransaction(signed.serialize()))).toBe(true);
+    });
+
     it('rejects when the wallet reply has neither a transaction nor a signature', async () => {
       const wallet = connect('walletconnect', 'transaction');
       wallet.request.mockResolvedValueOnce({});
