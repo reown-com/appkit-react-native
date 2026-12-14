@@ -1,11 +1,17 @@
 name: Hotfix Release
 
 # Publishes a hotfix from a release/* branch cut from a release tag.
-# Run it manually on that branch. main releases go through changesets.yml.
+# Run it manually from main and name the branch: release tags older than this
+# file don't contain it, so it can't be dispatched on the branch itself.
+# main releases go through changesets.yml.
 
 on:
   workflow_dispatch:
     inputs:
+      branch:
+        description: 'Release branch to publish from (e.g. release/2.0.x)'
+        required: true
+        type: string
       dist-tag:
         description: 'npm dist-tag: "latest" only if this branch is the newest published line, otherwise one for the line (e.g. v2-0)'
         required: true
@@ -15,7 +21,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ inputs.branch }}
   cancel-in-progress: false
 
 jobs:
@@ -30,10 +36,11 @@ jobs:
     steps:
       - name: Check branch and dist-tag
         env:
+          BRANCH: ${{ inputs.branch }}
           DIST_TAG: ${{ inputs.dist-tag }}
         run: |
-          if [[ "$GITHUB_REF" != refs/heads/release/* ]]; then
-            echo "::error::Run this workflow on a release/* branch, not $GITHUB_REF"
+          if [[ ! "$BRANCH" =~ ^release/[A-Za-z0-9._-]+$ ]]; then
+            echo "::error::Branch must be release/<name>, got '$BRANCH'"
             exit 1
           fi
           if [[ ! "$DIST_TAG" =~ ^[a-z][a-z0-9-]*$ ]]; then
@@ -44,6 +51,7 @@ jobs:
       - name: Checkout Repo
         uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.branch }}
           fetch-depth: 0
 
       - name: Setup Environment
@@ -87,8 +95,10 @@ jobs:
           yarn changeset publish --tag "$DIST_TAG"
 
       - name: Push Commit and Tags
+        env:
+          BRANCH: ${{ inputs.branch }}
         run: |
-          git push origin "HEAD:$GITHUB_REF_NAME"
+          git push origin "HEAD:refs/heads/$BRANCH"
           git push origin --tags
 
       - name: Create GitHub Releases
