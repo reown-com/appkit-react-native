@@ -16,6 +16,11 @@ on:
         description: 'npm dist-tag: "latest" only if this branch is the newest published line, otherwise one for the line (e.g. v2-0)'
         required: true
         type: string
+      dry-run:
+        description: 'Version, check and test only; publish and push nothing'
+        required: true
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -78,6 +83,36 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Check Versions Against NPM
+        env:
+          DIST_TAG: ${{ inputs.dist-tag }}
+        run: |
+          status=0
+          new=0
+          for manifest in packages/*/package.json; do
+            read -r name version private < <(node -p "const p = require('./$manifest'); [p.name, p.version, !!p.private].join(' ')")
+            [ "$private" = "true" ] && continue
+            if npm view "$name@$version" version > /dev/null 2>&1; then
+              echo "$name@$version is already on npm, skipped"
+              continue
+            fi
+            new=$((new + 1))
+            echo "$name@$version will be published with dist-tag $DIST_TAG"
+            if [ "$DIST_TAG" = "latest" ]; then
+              current=$(npm view "$name" dist-tags.latest 2> /dev/null || true)
+              highest=$(printf '%s\n%s\n' "$current" "$version" | sort -V | tail -n 1)
+              if [ -n "$current" ] && [ "$highest" != "$version" ]; then
+                echo "::error::$name@$version is older than npm latest ($current); use a dist-tag for this line, e.g. v2-0"
+                status=1
+              fi
+            fi
+          done
+          if [ "$new" -eq 0 ]; then
+            echo "::error::Every package version is already on npm; nothing to publish"
+            status=1
+          fi
+          exit $status
+
       - name: Build and Test
         run: yarn run changeset:prepublish:ci
 
@@ -86,7 +121,14 @@ jobs:
           git add -A
           git commit -m "chore: version packages for hotfix"
 
+      - name: Dry Run Summary
+        if: ${{ inputs.dry-run }}
+        run: |
+          echo "Dry run: nothing was published or pushed. Version commit:"
+          git show --stat HEAD
+
       - name: Publish to NPM
+        if: ${{ !inputs.dry-run }}
         env:
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
           DIST_TAG: ${{ inputs.dist-tag }}
@@ -95,6 +137,7 @@ jobs:
           yarn changeset publish --tag "$DIST_TAG"
 
       - name: Push Commit and Tags
+        if: ${{ !inputs.dry-run }}
         env:
           BRANCH: ${{ inputs.branch }}
         run: |
@@ -102,6 +145,7 @@ jobs:
           git push origin --tags
 
       - name: Create GitHub Releases
+        if: ${{ !inputs.dry-run }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DIST_TAG: ${{ inputs.dist-tag }}

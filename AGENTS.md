@@ -64,7 +64,8 @@ Rules:
 
 - If `main` can be released, fix it there and merge the version PR like any release.
 - Otherwise, branch `release/<major>.<minor>.x` from the release tag, merge the fix (with its changeset) into it, then run the **Hotfix Release** workflow (`.github/workflows/hotfix-release.yml`) from `main` with that branch as its `branch` input (older tags don't contain the workflow, so don't dispatch it on the branch). It versions, tests, publishes and pushes the version commit and tags.
-- Its `dist-tag` input is `latest` only when the branch is the newest published line; otherwise use a tag for the line (e.g. `v2-0`), or npm `latest` moves back to the old version.
+- Its `dist-tag` input is `latest` only when the branch is the newest published line; otherwise use a tag for the line (e.g. `v2-0`). The workflow fails if `latest` would point to a version older than the current one, or if every version is already on npm.
+- `dry-run` is on by default: it versions, checks and tests without publishing or pushing. Run it once, then again with `dry-run` off to publish.
 - Bring the fix back to `main`: merge the whole release branch when you published with `latest` (so `main` has the bumped versions and changelogs), or cherry-pick the fix when it was an older line.
 
 ## Dependency updates / Dependabot
