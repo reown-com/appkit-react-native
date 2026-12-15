@@ -17,5 +17,6 @@ they never imported, and no longer list `@react-native-community/netinfo` and
 `react-native-get-random-values` as peers. Apps still install both, because
 `@walletconnect/react-native-compat` requires them. `@reown/appkit-react-native` no longer
 lists `@walletconnect/utils` as a peer, since it never imported it.
-`@reown/appkit-common-react-native` now declares the `events` package it imports, and
+`@reown/appkit-common-react-native`, `@reown/appkit-solana-react-native` and
+`@reown/appkit-coinbase-react-native` now declare the `events` package they import, and
 the swap input no longer imports types from `bignumber.js` directly.

@@ -40,7 +40,8 @@
     "provenance": true
   },
   "dependencies": {
-    "@reown/appkit-common-react-native": "2.0.6"
+    "@reown/appkit-common-react-native": "2.0.6",
+    "events": "3.3.0"
   },
   "peerDependencies": {
     "@coinbase/wallet-mobile-sdk": ">=1.1.2",

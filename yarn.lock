@@ -4978,6 +4978,7 @@ __metadata:
   resolution: "@reown/appkit-coinbase-react-native@workspace:packages/coinbase"
   dependencies:
     "@reown/appkit-common-react-native": 2.0.6
+    events: 3.3.0
   peerDependencies:
     "@coinbase/wallet-mobile-sdk": ">=1.1.2"
     react: ">=18"
@@ -5123,6 +5124,7 @@ __metadata:
     "@solana-program/token": 0.18.0
     "@solana/kit": 8.6.0
     bs58: 6.0.0
+    events: 3.3.0
     tweetnacl: 1.0.3
   peerDependencies:
     "@walletconnect/react-native-compat": ">=2.16.1"
