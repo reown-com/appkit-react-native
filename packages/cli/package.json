@@ -28,9 +28,6 @@
     "!**/__fixtures__",
     "!**/__mocks__"
   ],
-  "dependencies": {
-    "chalk": "5.4.1"
-  },
   "publishConfig": {
     "registry": "https://registry.npmjs.org/",
     "access": "public",

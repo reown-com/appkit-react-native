@@ -1,11 +1,10 @@
 #!/usr/bin/env node
-import chalk from 'chalk';
 import { spawn } from 'child_process';
 
 import { banner } from './utils';
 
-// Define styles
-const redTip = chalk.hex('#C70039'); // Red for tips
+// Red (#C70039) for tips, as a 24-bit ANSI color
+const redTip = (text: string) => `\x1b[38;2;199;0;57m${text}\x1b[0m`;
 
 // Display banner unless disabled with --no-banner
 if (!process.argv.includes('--no-banner')) {

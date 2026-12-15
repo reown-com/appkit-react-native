@@ -48,6 +48,7 @@
     "@solana-program/token": "0.18.0",
     "@solana/kit": "8.6.0",
     "bs58": "6.0.0",
+    "events": "3.3.0",
     "tweetnacl": "1.0.3"
   },
   "peerDependencies": {
