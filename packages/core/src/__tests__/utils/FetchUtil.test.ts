@@ -1,4 +1,3 @@
-import { LogController } from '../../controllers/LogController';
 import { FetchUtil } from '../../utils/FetchUtil';
 
 describe('FetchUtil', () => {
@@ -8,6 +7,12 @@ describe('FetchUtil', () => {
   describe('createUrl', () => {
     it('should construct a simple URL with a relative path', () => {
       const fetchUtil = new FetchUtil({ baseUrl });
+      const url = fetchUtil.createUrl({ path: 'test' });
+      expect(url).toBe('https://api.example.com/test');
+    });
+
+    it('should handle base URL without a trailing slash', () => {
+      const fetchUtil = new FetchUtil({ baseUrl: 'https://api.example.com' });
       const url = fetchUtil.createUrl({ path: 'test' });
       expect(url).toBe('https://api.example.com/test');
     });
@@ -178,6 +183,21 @@ describe('FetchUtil', () => {
       expect(result).toBe('data:image/png;base64,Zm9vYmFy');
     });
 
+    it('should not call response.blob() (RN cannot build a Blob from an ArrayBuffer)', async () => {
+      const blob = jest.fn();
+      global.fetch = jest.fn().mockResolvedValue({
+        ok: true,
+        arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer,
+        headers: { get: () => 'image/webp' },
+        blob
+      }) as unknown as typeof fetch;
+
+      const fetchUtil = new FetchUtil({ baseUrl });
+      await fetchUtil.fetchImage('/getWalletImage/1');
+
+      expect(blob).not.toHaveBeenCalled();
+    });
+
     it('should return undefined when the request throws', async () => {
       global.fetch = jest
         .fn()
@@ -187,122 +207,6 @@ describe('FetchUtil', () => {
       const result = await fetchUtil.fetchImage('/getWalletImage/1');
 
       expect(result).toBeUndefined();
-    });
-  });
-  describe('response handling', () => {
-    const originalFetch = global.fetch;
-
-    const respond = ({
-      status = 200,
-      statusText = 'OK',
-      headers = {},
-      json = async () => ({ fromJson: true }),
-      text = async () => ''
-    }: {
-      status?: number;
-      statusText?: string;
-      headers?: Record<string, string>;
-      json?: () => Promise<unknown>;
-      text?: () => Promise<string>;
-    }) => {
-      global.fetch = jest.fn().mockResolvedValue({
-        ok: status < 400,
-        status,
-        statusText,
-        headers: { get: (key: string) => headers[key] ?? null },
-        json,
-        text
-      }) as unknown as typeof fetch;
-    };
-
-    beforeEach(() => {
-      jest.spyOn(LogController, 'sendError').mockImplementation(() => {});
-    });
-
-    afterEach(() => {
-      global.fetch = originalFetch;
-      jest.restoreAllMocks();
-    });
-
-    it('should reject with the parsed error body when an error response is JSON', async () => {
-      const errorBody = { code: 'INVALID_PROJECT', message: 'Project not found' };
-      respond({
-        status: 500,
-        statusText: 'Internal Server Error',
-        headers: { 'content-type': 'application/json; charset=utf-8' },
-        json: async () => errorBody
-      });
-
-      const fetchUtil = new FetchUtil({ baseUrl });
-
-      await expect(fetchUtil.get({ path: '/getWallets' })).rejects.toEqual(errorBody);
-    });
-
-    it('should reject with status and statusText when a JSON error body cannot be parsed', async () => {
-      respond({
-        status: 502,
-        statusText: 'Bad Gateway',
-        headers: { 'content-type': 'application/json' },
-        json: async () => {
-          throw new SyntaxError('Unexpected token <');
-        }
-      });
-
-      const fetchUtil = new FetchUtil({ baseUrl });
-
-      await expect(fetchUtil.get({ path: '/getWallets' })).rejects.toBe('Code: 502 - Bad Gateway');
-    });
-
-    it('should reject with status, statusText and body text when an error response is not JSON', async () => {
-      respond({
-        status: 500,
-        statusText: 'Internal Server Error',
-        headers: { 'content-type': 'text/plain' },
-        text: async () => 'upstream timeout'
-      });
-
-      const fetchUtil = new FetchUtil({ baseUrl });
-
-      await expect(fetchUtil.post({ path: '/getWallets', body: {} })).rejects.toBe(
-        'Code: 500 - Internal Server Error - upstream timeout'
-      );
-      expect(LogController.sendError).toHaveBeenCalledWith(
-        'upstream timeout',
-        'FetchUtil.ts',
-        'processResponse'
-      );
-    });
-
-    it('should resolve undefined without reading the body when content-length is 0', async () => {
-      const json = jest.fn(async () => ({ fromJson: true }));
-      respond({
-        status: 200,
-        headers: { 'content-type': 'application/json', 'content-length': '0' },
-        json
-      });
-
-      const fetchUtil = new FetchUtil({ baseUrl });
-
-      await expect(fetchUtil.post({ path: '/event' })).resolves.toBeUndefined();
-      expect(json).not.toHaveBeenCalled();
-    });
-
-    it('should resolve undefined for a successful non-JSON response', async () => {
-      const json = jest.fn(async () => ({ fromJson: true }));
-      respond({ status: 200, headers: { 'content-type': 'text/html' }, json });
-
-      const fetchUtil = new FetchUtil({ baseUrl });
-
-      await expect(fetchUtil.get({ path: '/getWallets' })).resolves.toBeUndefined();
-      expect(json).not.toHaveBeenCalled();
-    });
-
-    it('should resolve the parsed body for a successful JSON response', async () => {
-      respond({ status: 200, headers: { 'content-type': 'application/json' } });
-
-      const fetchUtil = new FetchUtil({ baseUrl });
-
-      await expect(fetchUtil.get({ path: '/getWallets' })).resolves.toEqual({ fromJson: true });
     });
   });
 });

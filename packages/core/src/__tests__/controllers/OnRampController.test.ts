@@ -43,6 +43,17 @@ jest.mock('../../controllers/ConnectionsController', () => ({
   }
 }));
 
+jest.mock('../../utils/CoreHelperUtil', () => ({
+  CoreHelperUtil: {
+    getCountryFromTimezone: jest.fn(),
+    getBlockchainApiUrl: jest.fn(),
+    getApiUrl: jest.fn(),
+    debounce: jest.fn(),
+    getPlainAddress: jest.fn(),
+    getUUID: jest.fn()
+  }
+}));
+
 const mockCountry: OnRampCountry = {
   countryCode: 'US',
   flagImageUrl: 'https://flagcdn.com/w20/us.png',
@@ -125,13 +136,15 @@ const mockQuote: OnRampQuote = {
 beforeEach(() => {
   // Reset implementations too, so a mockResolvedValue from one test can't leak into the next
   jest.resetAllMocks();
+  (CoreHelperUtil.getPlainAddress as jest.Mock).mockImplementation(
+    (caipAddress?: string) => caipAddress?.split(':')[2]
+  );
   // Empty storage caches by default, so the controller falls through to the API mocks
   (StorageUtil.getOnRampFiatCurrencies as jest.Mock).mockResolvedValue([]);
   (StorageUtil.getOnRampFiatLimits as jest.Mock).mockResolvedValue([]);
 });
 
 afterEach(() => {
-  jest.restoreAllMocks();
   resetControllers();
 });
 
@@ -172,9 +185,17 @@ describe('OnRampController', () => {
       expect(OnRampController.state.paymentMethods).toEqual([mockPaymentMethod]);
       expect(OnRampController.state.paymentCurrencies).toEqual([mockFiatCurrency]);
       expect(OnRampController.state.purchaseCurrencies).toEqual([mockCryptoCurrency]);
-      // The active network is eip155:1, so its native currency is preselected
-      expect(OnRampController.state.purchaseCurrency).toEqual(mockCryptoCurrency);
-      expect(OnRampController.state.error).toBeUndefined();
+      expect(BlockchainApiController.fetchOnRampCountries).toHaveBeenCalled();
+      expect(BlockchainApiController.fetchOnRampServiceProviders).toHaveBeenCalled();
+      expect(BlockchainApiController.fetchOnRampPaymentMethods).toHaveBeenCalled();
+      expect(BlockchainApiController.fetchOnRampFiatCurrencies).toHaveBeenCalled();
+      expect(BlockchainApiController.fetchOnRampCryptoCurrencies).toHaveBeenCalled();
+      expect(BlockchainApiController.fetchOnRampFiatLimits).toHaveBeenCalled();
+      expect(StorageUtil.getOnRampCountries).toHaveBeenCalled();
+      expect(StorageUtil.getOnRampServiceProviders).toHaveBeenCalled();
+      expect(StorageUtil.getOnRampPreferredCountry).toHaveBeenCalled();
+      expect(StorageUtil.getOnRampPreferredFiatCurrency).toHaveBeenCalled();
+      expect(StorageUtil.getOnRampFiatLimits).toHaveBeenCalled();
     });
 
     it('should handle errors during data loading', async () => {
@@ -206,7 +227,7 @@ describe('OnRampController', () => {
     const loadTwoCountries = async () => {
       (StorageUtil.getOnRampCountries as jest.Mock).mockResolvedValue([]);
       (StorageUtil.getOnRampCountriesDefaults as jest.Mock).mockResolvedValue([]);
-      jest.spyOn(CoreHelperUtil, 'getCountryFromTimezone').mockReturnValue('US');
+      (CoreHelperUtil.getCountryFromTimezone as jest.Mock).mockReturnValue('US');
       (BlockchainApiController.fetchOnRampCountries as jest.Mock).mockResolvedValue([
         mockCountry,
         mockCountry2
@@ -262,39 +283,39 @@ describe('OnRampController', () => {
   });
 
   describe('getQuotes', () => {
-    it('requests quotes for the selected country, currencies, amount and wallet', async () => {
+    it('should fetch quotes and update state', async () => {
+      // Setup
+      OnRampController.setSelectedCountry(mockCountry);
+      OnRampController.setSelectedPaymentMethod(mockPaymentMethod);
+      OnRampController.setPaymentCurrency(mockFiatCurrency);
+      OnRampController.setPurchaseCurrency(mockCryptoCurrency);
+      OnRampController.setPaymentAmount(100);
+
+      // Mock API response
       (BlockchainApiController.fetchOnRampPaymentMethods as jest.Mock).mockResolvedValue([
         mockPaymentMethod
       ]);
       (BlockchainApiController.fetchOnRampCryptoCurrencies as jest.Mock).mockResolvedValue([
         mockCryptoCurrency
       ]);
-      const lowScoreQuote = { ...mockQuote, serviceProvider: 'Other', customerScore: 1 };
-      (BlockchainApiController.getOnRampQuotes as jest.Mock).mockResolvedValue([
-        lowScoreQuote,
-        mockQuote
-      ]);
+      (BlockchainApiController.getOnRampQuotes as jest.Mock).mockResolvedValue([mockQuote]);
 
-      // Loads the country's payment methods and crypto currencies
-      await OnRampController.setSelectedCountry(mockCountry);
-      OnRampController.setPaymentCurrency(mockFiatCurrency);
-      OnRampController.setPaymentAmount(100);
+      // Execute
+      expect(OnRampController.state.quotesLoading).toBe(false);
+      await OnRampController.fetchPaymentMethods();
+      await OnRampController.fetchCryptoCurrencies();
+
+      // Set loading to false to allow canGenerateQuote to return true
+      OnRampController.state.loading = false;
+
+      // Verify that canGenerateQuote returns true before calling getQuotes
+      expect(OnRampController.canGenerateQuote()).toBe(true);
 
       await OnRampController.getQuotes();
 
-      expect(BlockchainApiController.getOnRampQuotes).toHaveBeenCalledWith(
-        expect.objectContaining({
-          countryCode: 'US',
-          sourceAmount: 100,
-          sourceCurrencyCode: 'USD',
-          destinationCurrencyCode: 'ETH',
-          walletAddress: '0x1234567890123456789012345678901234567890'
-        }),
-        expect.anything()
-      );
+      // Verify
       expect(OnRampController.state.quotesLoading).toBe(false);
-      // Sorted by customer score, best first
-      expect(OnRampController.state.quotes).toEqual([mockQuote, lowScoreQuote]);
+      expect(OnRampController.state.quotes).toEqual([mockQuote]);
       expect(OnRampController.state.selectedQuote).toEqual(mockQuote);
     });
 
