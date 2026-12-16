@@ -24,9 +24,6 @@ describeAdapterContract({
   address: ADDRESS,
   otherAddress: '0xabcdefabcdefabcdefabcdefabcdefabcdefabcd',
   network: polygonNetwork,
-  // Known bug: removeConnector() leaves UniversalConnector's listeners on the provider.
-  // Runs as it.failing, so it turns red once the bug is fixed and must be removed from here
-  knownFailures: ['stops listening to the provider when the connector is removed'],
   // wagmi connects the AppKit connector and forwards wallet events asynchronously
   settle: () => new Promise(resolve => setTimeout(resolve, 0))
 });

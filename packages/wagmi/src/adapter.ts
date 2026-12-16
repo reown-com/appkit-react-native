@@ -23,6 +23,9 @@ import { getTransport } from './utils/helpers';
 import { formatUnits, type Hex } from 'viem';
 import { UniversalConnector } from './connectors/UniversalConnector';
 
+// wagmi types connectors it sets up as plain `Connector`, without UniversalConnector's own methods
+type UniversalConnectorInstance = Connector & { removeProviderListeners?: () => void };
+
 type ConfigParams = Partial<CreateConfigParameters> & {
   networks: readonly [Chain, ...Chain[]];
   projectId: string;
@@ -214,6 +217,8 @@ export class WagmiAdapter extends EVMAdapter {
     }
 
     connectorInstance.emitter.off('connect', this.wagmiConfig._internal.events.connect);
+    // The provider is shared and outlives this connector, so drop the listeners it added to it
+    (connectorInstance as UniversalConnectorInstance).removeProviderListeners?.();
     this.wagmiConfig._internal.connectors.setState(prev =>
       prev.filter(c => c.uid !== connectorInstance.uid)
     );

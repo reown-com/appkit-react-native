@@ -170,6 +170,35 @@ describe('WagmiAdapter', () => {
     }
   });
 
+  it('does not pile up provider listeners when the same provider is connected again', async () => {
+    // The WalletConnect provider lives as long as the app, so every connection reuses it
+    const wallet = createWalletConnector(ADDRESS_1);
+    const events = ['accountsChanged', 'chainChanged', 'disconnect', 'session_delete'];
+
+    for (let i = 0; i < 3; i++) {
+      await initLikeAppKit(adapter, wallet.connector);
+      events.forEach(event => expect(wallet.provider.listenerCount(event)).toBe(1));
+
+      adapter.removeAllListeners();
+      adapter.removeConnector();
+      await flush();
+      events.forEach(event => expect(wallet.provider.listenerCount(event)).toBe(0));
+    }
+  });
+
+  it('does not add provider listeners after the connector is removed mid-connection', async () => {
+    const wallet = createWalletConnector(ADDRESS_1);
+
+    // wagmi sets up and connects the connector asynchronously; remove it before that finishes
+    adapter.init({ connector: wallet.connector });
+    adapter.removeConnector();
+    await flush();
+
+    ['accountsChanged', 'chainChanged', 'disconnect', 'session_delete'].forEach(event =>
+      expect(wallet.provider.listenerCount(event)).toBe(0)
+    );
+  });
+
   it('disconnects the wallet and wagmi when disconnecting from the app', async () => {
     const wallet = createWalletConnector(ADDRESS_1);
 
