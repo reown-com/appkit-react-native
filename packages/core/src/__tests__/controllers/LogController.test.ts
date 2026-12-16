@@ -263,7 +263,7 @@ describe('LogController', () => {
       const logs = LogController.getLogs();
       expect(logs).toHaveLength(1);
       expect(logs[0]?.level).toBe('error');
-      expect(typeof logs[0]?.message).toBe('string');
+      expect(logs[0]?.message).toBe('Object message');
     });
 
     it('should handle null and undefined errors gracefully', () => {
