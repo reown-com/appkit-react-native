@@ -25,29 +25,6 @@ const metadata = {
   icons: []
 };
 
-describe('WalletConnectConnector', () => {
-  it('removes the display_uri listener when the connection fails', async () => {
-    const provider = {
-      on: jest.fn(),
-      off: jest.fn(),
-      connect: jest.fn().mockRejectedValue(new Error('No internet connection'))
-    };
-    (UniversalProvider.init as jest.Mock).mockResolvedValue(provider);
-
-    const connector = new WalletConnectConnector({ projectId: 'test-project-id' });
-    await connector.init({ storage, metadata });
-
-    await expect(
-      connector.connect({
-        namespaces: { solana: { chains: [], methods: [], events: [], rpcMap: {} } }
-      })
-    ).rejects.toThrow('No internet connection');
-
-    expect(provider.on).toHaveBeenCalledWith('display_uri', expect.any(Function));
-    expect(provider.off).toHaveBeenCalledWith('display_uri', provider.on.mock.calls[0][1]);
-  });
-});
-
 const ACCOUNT = 'eip155:1:0x1234567890123456789012345678901234567890';
 
 const createSession = (overrides: Record<string, unknown> = {}) => ({
@@ -180,6 +157,15 @@ describe('WalletConnectConnector flows', () => {
       expect(provider.connect).toHaveBeenCalledWith({ optionalNamespaces: namespaces });
       expect(provider.setDefaultChain).toHaveBeenCalledWith('eip155:1');
       expect(connector.getWalletInfo()?.name).toBe('Test Wallet');
+      expect(provider.listenerCount('display_uri')).toBe(0);
+    });
+
+    it('removes the display_uri listener when the connection fails', async () => {
+      const { connector, provider } = await initConnector();
+      provider.connect.mockRejectedValueOnce(new Error('No internet connection'));
+
+      await expect(connector.connect({ namespaces })).rejects.toThrow('No internet connection');
+
       expect(provider.listenerCount('display_uri')).toBe(0);
     });
 

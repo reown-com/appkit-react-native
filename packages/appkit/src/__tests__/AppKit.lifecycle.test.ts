@@ -237,6 +237,20 @@ describe('AppKit connection lifecycle', () => {
       expect(ModalController.state.loading).toBe(false);
     });
 
+    it('asks to sign in with SIWX when a restored connection has no session', async () => {
+      getConnectedSpy.mockResolvedValue([{ type: 'walletconnect', namespaces: ['eip155'] }]);
+      const siwx = {
+        getSessions: jest.fn().mockResolvedValue([]),
+        signOutOnDisconnect: false
+      } as unknown as AppKitConfig['siwx'];
+
+      await createAppKit(adapter, { siwx });
+
+      expect(ConnectionsController.state.isConnected).toBe(true);
+      expect(ModalController.state.open).toBe(true);
+      expect(RouterController.state.view).toBe('SIWXSignMessage');
+    });
+
     it('removes only the stored connector that fails to restore', async () => {
       const coinbase = new FakeConnector({ type: 'coinbase', namespaces: createNamespaces() });
       coinbase.init = jest.fn().mockRejectedValue(new Error('Coinbase init failed'));
@@ -306,6 +320,99 @@ describe('AppKit connection lifecycle', () => {
     });
   });
 
+  describe('SIWX', () => {
+    // A SIWX plugin that keeps its sessions in memory
+    // `signOutOnDisconnect` is left out of the config when not passed, like an app that doesn't set it
+    const createSiwx = ({
+      required = false,
+      signOutOnDisconnect
+    }: { required?: boolean; signOutOnDisconnect?: boolean } = {}) => {
+      let sessions: unknown[] = [];
+      const siwx = {
+        getRequired: () => required,
+        ...(signOutOnDisconnect !== undefined && { signOutOnDisconnect }),
+        getSessions: async () => sessions,
+        setSessions: async (next: unknown[]) => {
+          sessions = next;
+        }
+      };
+
+      return {
+        siwx: siwx as unknown as AppKitConfig['siwx'],
+        signIn: () => {
+          sessions = [{ data: { accountAddress: ADDRESS, chainId: 'eip155:1' } }];
+        },
+        getSessions: () => sessions
+      };
+    };
+
+    it('disconnects when the modal is closed without signing in and SIWX is required', async () => {
+      const { siwx } = createSiwx({ required: true, signOutOnDisconnect: false });
+      const appKit = await createAppKit(adapter, { siwx });
+      await appKit.connect();
+
+      await appKit.close();
+
+      expect(ConnectionsController.state.isConnected).toBe(false);
+      expect(removeConnectedSpy).toHaveBeenCalledWith('walletconnect');
+    });
+
+    it('stays connected when the modal is closed after signing in and SIWX is required', async () => {
+      const { siwx, signIn } = createSiwx({ required: true, signOutOnDisconnect: false });
+      const appKit = await createAppKit(adapter, { siwx });
+      await appKit.connect();
+      signIn();
+
+      await appKit.close();
+
+      expect(ConnectionsController.state.isConnected).toBe(true);
+      expect(ModalController.state.open).toBe(false);
+    });
+
+    it('stays connected when the modal is closed without signing in and SIWX is optional', async () => {
+      const { siwx } = createSiwx({ required: false, signOutOnDisconnect: false });
+      const appKit = await createAppKit(adapter, { siwx });
+      await appKit.connect();
+
+      await appKit.close();
+
+      expect(ConnectionsController.state.isConnected).toBe(true);
+    });
+
+    it('signs out on disconnect when signOutOnDisconnect is set', async () => {
+      const { siwx, signIn, getSessions } = createSiwx({ signOutOnDisconnect: true });
+      const appKit = await createAppKit(adapter, { siwx });
+      await appKit.connect();
+      signIn();
+
+      await appKit.disconnect();
+
+      expect(getSessions()).toEqual([]);
+    });
+
+    it('keeps the SIWX sessions on disconnect when signOutOnDisconnect is false', async () => {
+      const { siwx, signIn, getSessions } = createSiwx({ signOutOnDisconnect: false });
+      const appKit = await createAppKit(adapter, { siwx });
+      await appKit.connect();
+      signIn();
+
+      await appKit.disconnect();
+
+      expect(getSessions()).toHaveLength(1);
+    });
+
+    it('signs out on disconnect when the SIWX config leaves signOutOnDisconnect out', async () => {
+      const { siwx, signIn, getSessions } = createSiwx();
+      const appKit = await createAppKit(adapter, { siwx });
+      await appKit.connect();
+      signIn();
+
+      await appKit.disconnect();
+
+      expect(getSessions()).toEqual([]);
+    });
+  });
+
   describe('setup', () => {
     it('rejects two adapters for the same namespace', () => {
       expect(
@@ -318,6 +425,32 @@ describe('AppKit connection lifecycle', () => {
             storage
           })
       ).toThrow(/Duplicate adapter for namespace 'eip155'/);
+    });
+
+    // BUG: on first launch the active namespace is read before defaultNetwork is set, so it stays empty. Fixed in a separate PR; then change it.failing to it.
+    it.failing('makes the defaultNetwork namespace active on first launch', async () => {
+      const solanaMainnet = {
+        id: '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp',
+        name: 'Solana',
+        chainNamespace: 'solana',
+        caipNetworkId: 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp',
+        nativeCurrency: { name: 'Solana', symbol: 'SOL', decimals: 9 },
+        rpcUrls: { default: { http: ['https://rpc.test'] } }
+      } as unknown as AppKitNetwork;
+      // First launch: nothing stored and nothing left from other tests
+      ConnectionsController.setActiveNamespace(undefined);
+      OptionsController.setDefaultNetwork(undefined);
+
+      await createAppKit(adapter, {
+        adapters: [adapter, new FakeAdapter('solana')],
+        networks: [mainnet, polygon, solanaMainnet],
+        defaultNetwork: solanaMainnet
+      });
+
+      expect(OptionsController.state.defaultNetwork?.caipNetworkId).toBe(
+        solanaMainnet.caipNetworkId
+      );
+      expect(ConnectionsController.state.activeNamespace).toBe('solana');
     });
   });
 });

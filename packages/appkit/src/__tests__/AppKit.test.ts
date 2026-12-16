@@ -144,21 +144,6 @@ describe('AppKit initialization', () => {
     expect(removeSpy).not.toHaveBeenCalled();
     expect(ModalController.state.loading).toBe(false);
   });
-
-  it('restores sessions after the controllers are set up', async () => {
-    const siwx = { signOutOnDisconnect: false } as unknown as AppKitConfig['siwx'];
-    const setSiwxSpy = jest.spyOn(OptionsController, 'setSiwx');
-    const getConnectedSpy = jest.spyOn(StorageUtil, 'getConnectedConnectors');
-
-    expect(() => new AppKit(createConfig({ siwx }))).not.toThrow();
-    await flushPromises();
-
-    expect(setSiwxSpy).toHaveBeenCalledWith(siwx);
-    expect(getConnectedSpy).toHaveBeenCalled();
-    expect(setSiwxSpy.mock.invocationCallOrder[0]).toBeLessThan(
-      getConnectedSpy.mock.invocationCallOrder[0]!
-    );
-  });
 });
 
 const ACCOUNT = 'eip155:1:0x1234567890123456789012345678901234567890';
