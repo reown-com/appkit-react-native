@@ -214,8 +214,11 @@ export const SwapController = {
     }
 
     const newToToken = state.sourceToken ? { ...state.sourceToken } : undefined;
+    // toTokenAmount is locale formatted ('1,983.000000'), so store it as a plain number string
     const newSourceTokenAmount =
-      newSourceToken && state.toTokenAmount === '' ? '1' : state.toTokenAmount;
+      newSourceToken && state.toTokenAmount === ''
+        ? '1'
+        : state.toTokenAmount && NumberUtil.bigNumber(state.toTokenAmount).toFixed();
 
     this.setSourceToken(newSourceToken);
     this.setToToken(newToToken);
@@ -464,13 +467,19 @@ export const SwapController = {
         from: sourceToken.address,
         to: toToken.address,
         gasPrice: state.gasFee,
-        amount: amountDecimal.toString()
+        // toFixed avoids exponential notation ('1e+21') for large amounts
+        amount: amountDecimal.toFixed(0)
       });
 
       const quoteToAmount = quoteResponse?.quotes?.[0]?.toAmount;
 
       if (!quoteToAmount) {
-        state.loadingQuote = false;
+        // Drop the previous quote so it can't be reviewed or swapped
+        state.toTokenAmount = '';
+        state.inputError = undefined;
+        state.priceImpact = undefined;
+        state.maxSlippage = undefined;
+        state.providerFee = undefined;
 
         return;
       }
@@ -805,7 +814,8 @@ export const SwapController = {
   resetState() {
     this.clearTokens();
     state.myTokensWithBalance = initialState.myTokensWithBalance;
-    state.tokensPriceMap = initialState.tokensPriceMap;
+    // valtio mutates initialState.tokensPriceMap in place, so assign a fresh object
+    state.tokensPriceMap = {};
     state.networkPrice = initialState.networkPrice;
     state.networkTokenSymbol = initialState.networkTokenSymbol;
   },

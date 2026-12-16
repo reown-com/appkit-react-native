@@ -247,8 +247,7 @@ describe('SwapController', () => {
       expect(SwapController.state.toTokenAmount).toBe('991.500000');
     });
 
-    // BUG: the quote amount is sent with BigNumber.toString(), so 1e21+ base units go out as '1e+21'. Fixed in a separate PR; then change it.failing to it.
-    it.failing('quotes amounts of 1e21 base units or more as plain digits', async () => {
+    it('quotes amounts of 1e21 base units or more as plain digits', async () => {
       setUpApi();
       await connectWallet();
       await openSwapEthToUsdc();
@@ -261,8 +260,7 @@ describe('SwapController', () => {
       );
     });
 
-    // BUG: an empty quote list leaves the previous quote's output amount on screen. Fixed in a separate PR; then change it.failing to it.
-    it.failing('clears the previous output amount when no quote is returned', async () => {
+    it('clears the previous output amount when no quote is returned', async () => {
       setUpApi();
       await connectWallet();
       await openSwapEthToUsdc();
@@ -484,28 +482,24 @@ describe('SwapController', () => {
       expect(SwapController.state.swapTransaction).toEqual(swap);
     });
 
-    // BUG: switchTokens copies the formatted output ('1,983.000000') into the source amount, which parseUnits cannot read. Fixed in a separate PR; then change it.failing to it.
-    it.failing(
-      'builds the swap after switching tokens when the previous output was 1,000 or more',
-      async () => {
-        setUpApi({ usdcBalance: '5000' });
-        await connectWallet();
-        await openSwapEthToUsdc();
-        SwapController.switchTokens();
-        await settle();
-        RouterController.push('SwapPreview');
+    it('builds the swap after switching tokens when the previous output was 1,000 or more', async () => {
+      setUpApi({ usdcBalance: '5000' });
+      await connectWallet();
+      await openSwapEthToUsdc();
+      SwapController.switchTokens();
+      await settle();
+      RouterController.push('SwapPreview');
 
-        const swap = await SwapController.getTransaction();
+      const swap = await SwapController.getTransaction();
 
-        expect(SwapController.state.fetchError).toBe(false);
-        expect(swap).toBeDefined();
-        expect(requestsTo('POST', '/v1/convert/build-transaction').at(-1)?.body).toMatchObject({
-          from: USDC,
-          to: ETH,
-          amount: '1983000000'
-        });
-      }
-    );
+      expect(SwapController.state.fetchError).toBe(false);
+      expect(swap).toBeDefined();
+      expect(requestsTo('POST', '/v1/convert/build-transaction').at(-1)?.body).toMatchObject({
+        from: USDC,
+        to: ETH,
+        amount: '1983000000'
+      });
+    });
 
     it('leaves the preview and flags the error when the allowance check fails', async () => {
       setUpApi();
@@ -547,8 +541,7 @@ describe('SwapController', () => {
     expect(state.networkPrice).toBe('0');
   });
 
-  // BUG: resetState reassigns initialState.tokensPriceMap, which valtio maps back to the same mutated proxy, so prices survive. Fixed in a separate PR; then change it.failing to it.
-  it.failing('resetState drops the cached token prices', async () => {
+  it('resetState drops the cached token prices', async () => {
     setUpApi();
     await connectWallet();
     await openSwapEthToUsdc();
