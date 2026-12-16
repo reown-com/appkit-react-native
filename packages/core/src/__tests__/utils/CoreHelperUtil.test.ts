@@ -65,6 +65,22 @@ describe('CoreHelperUtil', () => {
       const { redirect } = CoreHelperUtil.formatNativeUrl('https://wallet.example.com', WC_URI);
       expect(redirect).toBe(`https://wallet.example.com/wc?uri=${ENCODED_WC_URI}`);
     });
+
+    it.each(['rainbow:', 'rainbow'])(
+      'should turn the incomplete scheme %p into a valid deep link',
+      appUrl => {
+        const { redirect, href } = CoreHelperUtil.formatNativeUrl(appUrl, WC_URI);
+        expect(href).toBe('rainbow://');
+        expect(redirect).toBe(`rainbow://wc?uri=${ENCODED_WC_URI}`);
+      }
+    );
+
+    it('should open a link mode URI as is instead of wrapping it in the wallet scheme', () => {
+      const linkModeUri = 'https://wallet.example.com/wc?wc_ev=encoded-envelope&topic=abc';
+      const { redirect, href } = CoreHelperUtil.formatNativeUrl('wallet://', linkModeUri);
+      expect(redirect).toBe(linkModeUri);
+      expect(href).toBe(linkModeUri);
+    });
   });
 
   describe('checkInstalled (iOS)', () => {
