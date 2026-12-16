@@ -1,6 +1,11 @@
 import { subscribeKey as subKey } from 'valtio/utils';
 import { proxy, ref, subscribe as sub } from 'valtio';
-import { ContractUtil, type Balance } from '@reown/appkit-common-react-native';
+import {
+  ContractUtil,
+  ErrorUtil,
+  NumberUtil,
+  type Balance
+} from '@reown/appkit-common-react-native';
 
 import { SnackController } from './SnackController';
 import { CoreHelperUtil } from '../utils/CoreHelperUtil';
@@ -128,10 +133,7 @@ export const SendController = {
         properties: eventProperties
       });
 
-      if (
-        error?.message &&
-        (error?.message.includes('user rejected') || error?.message.includes('canceled'))
-      ) {
+      if (ErrorUtil.isUserRejectedRequestError(error) || error?.message?.includes('canceled')) {
         SnackController.showError('Transaction cancelled');
       } else {
         SnackController.showError('Something went wrong');
@@ -173,7 +175,8 @@ export const SendController = {
     }
 
     const value = ConnectionsController.parseUnits(
-      params.sendTokenAmount.toString(),
+      // toFixed() keeps tiny amounts as plain digits (0.0000001, not 1e-7) for parseUnits
+      NumberUtil.bigNumber(params.sendTokenAmount).toFixed(),
       Number(params.decimals)
     );
     const data = '0x';
@@ -190,7 +193,8 @@ export const SendController = {
   async sendERC20Token(params: ContractWriteParams) {
     const network = ConnectionsController.state.activeNetwork;
     const amount = ConnectionsController.parseUnits(
-      params.sendTokenAmount.toString(),
+      // toFixed() keeps tiny amounts as plain digits (0.0000001, not 1e-7) for parseUnits
+      NumberUtil.bigNumber(params.sendTokenAmount).toFixed(),
       Number(params.decimals)
     );
 

@@ -158,8 +158,7 @@ describe('SendController.sendToken', () => {
     });
   });
 
-  // BUG: the amount reaches parseUnits via Number.toString(), so 0.0000001 becomes '1e-7' and BigInt throws. Fixed in a separate PR; then change it.failing to it.
-  it.failing('sends a tiny native amount that JavaScript prints in exponent notation', async () => {
+  it('sends a tiny native amount that JavaScript prints in exponent notation', async () => {
     const wallet = await connectEvmWallet();
     fillSendForm(ETH_BALANCE, 0.0000001, RECEIVER);
 
@@ -259,20 +258,16 @@ describe('SendController.sendToken', () => {
     }
   );
 
-  // BUG: the rejection check is case-sensitive, so viem's "User rejected the request." is not seen as a cancel. Fixed in a separate PR; then change it.failing to it.
-  it.failing(
-    'shows "Transaction cancelled" for the EIP-1193 "User rejected the request." error',
-    async () => {
-      const wallet = await connectEvmWallet();
-      wallet.rejectWith = new Error('User rejected the request.');
-      fillSendForm(ETH_BALANCE, 0.5, RECEIVER);
+  it('shows "Transaction cancelled" for the EIP-1193 "User rejected the request." error', async () => {
+    const wallet = await connectEvmWallet();
+    wallet.rejectWith = new Error('User rejected the request.');
+    fillSendForm(ETH_BALANCE, 0.5, RECEIVER);
 
-      await SendController.sendToken();
+    await SendController.sendToken();
 
-      expect(SnackController.state).toMatchObject({
-        variant: 'error',
-        message: 'Transaction cancelled'
-      });
-    }
-  );
+    expect(SnackController.state).toMatchObject({
+      variant: 'error',
+      message: 'Transaction cancelled'
+    });
+  });
 });
