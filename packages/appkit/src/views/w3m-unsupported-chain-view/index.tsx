@@ -6,7 +6,9 @@ import {
   ApiController,
   AssetController,
   AssetUtil,
-  ConnectionsController
+  ConnectionsController,
+  LogController,
+  SnackController
 } from '@reown/appkit-core-react-native';
 import type { AppKitNetwork } from '@reown/appkit-common-react-native';
 import { useInternalAppKit } from '../../AppKitContext';
@@ -20,7 +22,12 @@ export function UnsupportedChainView() {
   const { disconnect, switchNetwork } = useInternalAppKit();
 
   const onNetworkPress = async (network: AppKitNetwork) => {
-    await switchNetwork(network);
+    try {
+      await switchNetwork(network);
+    } catch (error) {
+      LogController.sendError(error, 'UnsupportedChainView.tsx', 'onNetworkPress');
+      SnackController.showError('Switch declined');
+    }
   };
 
   const onDisconnect = async () => {

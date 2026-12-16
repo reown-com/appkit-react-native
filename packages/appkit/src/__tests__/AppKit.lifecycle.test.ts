@@ -427,8 +427,7 @@ describe('AppKit connection lifecycle', () => {
       ).toThrow(/Duplicate adapter for namespace 'eip155'/);
     });
 
-    // BUG: on first launch the active namespace is read before defaultNetwork is set, so it stays empty. Fixed in a separate PR; then change it.failing to it.
-    it.failing('makes the defaultNetwork namespace active on first launch', async () => {
+    it('makes the defaultNetwork namespace active on first launch', async () => {
       const solanaMainnet = {
         id: '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp',
         name: 'Solana',

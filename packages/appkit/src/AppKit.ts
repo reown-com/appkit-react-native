@@ -858,8 +858,15 @@ export class AppKit {
   }
 
   private async initControllers(options: AppKitConfig) {
-    await this.initStorageAndValues(options);
     let defaultNetwork;
+
+    // Set before initStorageAndValues so initActiveNamespace can fall back to its namespace on first launch
+    if (options.defaultNetwork) {
+      defaultNetwork = NetworkUtil.formatNetwork(options.defaultNetwork, this.projectId);
+      OptionsController.setDefaultNetwork(defaultNetwork);
+    }
+
+    await this.initStorageAndValues(options);
 
     OptionsController.setProjectId(options.projectId);
     OptionsController.setMetadata(options.metadata);
@@ -879,11 +886,6 @@ export class AppKit {
 
     OptionsController.setFeatures(options.features);
     OptionsController.setRequestedNetworks(this.networks);
-
-    if (options.defaultNetwork) {
-      defaultNetwork = NetworkUtil.formatNetwork(options.defaultNetwork, this.projectId);
-      OptionsController.setDefaultNetwork(defaultNetwork);
-    }
 
     ThemeController.setDefaultThemeMode(options.themeMode);
     ThemeController.setThemeVariables(options.themeVariables);
