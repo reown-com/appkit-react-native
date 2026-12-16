@@ -58,9 +58,7 @@ describe('ConnectionsController.disconnect', () => {
     expect(adapter.removeConnector).toHaveBeenCalledTimes(1);
   });
 
-  // BUG: when the wallet's disconnect rejects, removeConnector and the state cleanup are skipped, leaving a
-  // connection nothing listens to (the UI stays connected). Fixed in a separate PR; then change it.failing to it.
-  it.failing('clears the connection even when the wallet fails to disconnect', async () => {
+  it('clears the connection even when the wallet fails to disconnect', async () => {
     const adapter = createAdapter({ type: 'walletconnect' });
     adapter.disconnect.mockRejectedValue(new Error('Wallet unreachable'));
 
@@ -71,8 +69,8 @@ describe('ConnectionsController.disconnect', () => {
       caipNetwork: 'eip155:1'
     });
 
-    // Whether disconnect rethrows is up to the fix; only the end state matters
-    await ConnectionsController.disconnect('eip155').catch(() => {});
+    // The wallet's error still reaches the caller, after the local cleanup
+    await expect(ConnectionsController.disconnect('eip155')).rejects.toThrow('Wallet unreachable');
 
     expect(adapter.removeConnector).toHaveBeenCalledTimes(1);
     expect(ConnectionsController.state.connections.size).toBe(0);

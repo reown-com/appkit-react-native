@@ -430,31 +430,35 @@ export const ConnectionsController = {
       }
     });
 
-    // Disconnect the adapter
-    if (isInternal) {
-      await connection.adapter.disconnect();
-    }
+    try {
+      // Disconnect the adapter
+      if (isInternal) {
+        await connection.adapter.disconnect();
+      }
+    } finally {
+      // Clean up locally even if the wallet couldn't be reached, so the app doesn't keep a connection nothing listens to
 
-    // Detach the adapters from the provider now, so their handlers don't stay on it until the next connect
-    namespacesUsingConnector.forEach(ns => {
-      baseState.connections.get(ns)?.adapter.removeConnector();
-    });
+      // Detach the adapters from the provider now, so their handlers don't stay on it until the next connect
+      namespacesUsingConnector.forEach(ns => {
+        baseState.connections.get(ns)?.adapter.removeConnector();
+      });
 
-    // Remove all namespaces that used this connector
-    const newConnectionsMap = new Map(baseState.connections);
-    namespacesUsingConnector.forEach(ns => {
-      newConnectionsMap.delete(ns);
-    });
-    baseState.connections = newConnectionsMap;
+      // Remove all namespaces that used this connector
+      const newConnectionsMap = new Map(baseState.connections);
+      namespacesUsingConnector.forEach(ns => {
+        newConnectionsMap.delete(ns);
+      });
+      baseState.connections = newConnectionsMap;
 
-    // Remove activeNamespace if it is in the list of namespaces using the connector
-    if (
-      baseState.activeNamespace &&
-      (baseState.activeNamespace === namespace ||
-        namespacesUsingConnector.includes(baseState.activeNamespace))
-    ) {
-      baseState.activeNamespace = undefined;
-      StorageUtil.setActiveNamespace(undefined);
+      // Remove activeNamespace if it is in the list of namespaces using the connector
+      if (
+        baseState.activeNamespace &&
+        (baseState.activeNamespace === namespace ||
+          namespacesUsingConnector.includes(baseState.activeNamespace))
+      ) {
+        baseState.activeNamespace = undefined;
+        StorageUtil.setActiveNamespace(undefined);
+      }
     }
   },
 

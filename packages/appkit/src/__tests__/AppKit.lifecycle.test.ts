@@ -5,13 +5,19 @@
 import {
   BlockchainApiController,
   ConnectionsController,
+  EventsController,
   ModalController,
   OptionsController,
   RouterController,
   StorageUtil,
   TransactionsController
 } from '@reown/appkit-core-react-native';
-import type { AppKitNetwork, Namespaces, Storage } from '@reown/appkit-common-react-native';
+import {
+  SafeStorageKeys,
+  type AppKitNetwork,
+  type Namespaces,
+  type Storage
+} from '@reown/appkit-common-react-native';
 
 import { FakeAdapter, FakeConnector } from '@shared-test-utils/adapterFakes';
 import { AppKit } from '../AppKit';
@@ -317,6 +323,29 @@ describe('AppKit connection lifecycle', () => {
       expect(adapter.connector).toBeUndefined();
       expect(removeConnectedSpy).toHaveBeenCalledWith('walletconnect');
       expect(RouterController.state.view).toBe('Connect');
+    });
+
+    it('ends up disconnected and reports the error when the wallet fails to disconnect', async () => {
+      const appKit = await createAppKit(adapter);
+      await appKit.connect();
+      provider().disconnect.mockRejectedValueOnce(new Error('Relay unreachable'));
+      const sendEventSpy = jest.spyOn(EventsController, 'sendEvent');
+
+      await appKit.disconnect();
+
+      expect(provider().disconnect).toHaveBeenCalledTimes(1);
+      expect(ConnectionsController.state.isConnected).toBe(false);
+      expect(ConnectionsController.state.connections.size).toBe(0);
+      expect(adapter.connector).toBeUndefined();
+      expect(storage.removeItem).toHaveBeenCalledWith(SafeStorageKeys.ACTIVE_NAMESPACE);
+      expect(removeConnectedSpy).toHaveBeenCalledWith('walletconnect');
+      expect(RouterController.state.view).toBe('Connect');
+      expect(sendEventSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ event: 'DISCONNECT_ERROR' })
+      );
+      expect(sendEventSpy).not.toHaveBeenCalledWith(
+        expect.objectContaining({ event: 'DISCONNECT_SUCCESS' })
+      );
     });
   });
 
