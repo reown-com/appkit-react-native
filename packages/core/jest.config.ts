@@ -11,10 +11,10 @@ const coreConfig = {
   // Enforced only with --coverage (CI). Set at the measured level to catch regressions; raise it as tests are added
   coverageThreshold: {
     './src/controllers/ConnectionsController.ts': {
-      statements: 27,
-      branches: 11,
-      functions: 30,
-      lines: 28
+      statements: 77,
+      branches: 71,
+      functions: 85,
+      lines: 80
     },
     // No branch threshold yet: no test covers a StorageUtil branch today. Add one once #606 adds its tests
     './src/utils/StorageUtil.ts': { statements: 4, functions: 6, lines: 4 }
