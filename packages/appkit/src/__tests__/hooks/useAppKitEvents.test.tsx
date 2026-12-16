@@ -39,6 +39,16 @@ describe('useAppKitEvents', () => {
     EventsController.resetState();
   });
 
+  it('should throw error when used outside AppKitProvider', () => {
+    const consoleSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+
+    expect(() => {
+      renderHook(() => useAppKitEvents());
+    }).toThrow('AppKit instance is not yet available in context.');
+
+    consoleSpy.mockRestore();
+  });
+
   it('should return the latest event data and timestamp', async () => {
     const { result } = renderHook(() => useAppKitEvents(), { wrapper });
 
@@ -88,6 +98,16 @@ describe('useAppKitEventSubscription', () => {
 
   beforeEach(() => {
     EventsController.resetState();
+  });
+
+  it('should throw error when used outside AppKitProvider', () => {
+    const consoleSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+
+    expect(() => {
+      renderHook(() => useAppKitEventSubscription('CONNECT_SUCCESS', jest.fn()));
+    }).toThrow('AppKit instance is not yet available in context.');
+
+    consoleSpy.mockRestore();
   });
 
   it('should call the callback exactly once with the new event data', async () => {

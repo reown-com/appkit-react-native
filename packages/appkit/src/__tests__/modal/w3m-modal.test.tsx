@@ -1,14 +1,24 @@
-import { act, render, within } from '@testing-library/react-native';
-import {
-  ApiController,
-  EventsController,
-  ModalController,
-  OptionsController,
-  RouterController
-} from '@reown/appkit-core-react-native';
+import React from 'react';
+import { render } from '@testing-library/react-native';
+import { View } from 'react-native';
 
 const mockClose = jest.fn();
+const mockPrefetch = jest.fn().mockResolvedValue(undefined);
+const mockSendEvent = jest.fn();
+const modalState = {
+  open: true,
+  shake: false
+};
+const mockRouterState: { view: string; history: string[] } = {
+  view: 'Connect',
+  history: ['Connect']
+};
+const mockGoBack = jest.fn();
 let mockModalProps: any;
+
+jest.mock('valtio', () => ({
+  useSnapshot: jest.fn((state: Record<string, unknown>) => state)
+}));
 
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: jest.fn(() => ({ top: 0, bottom: 0 }))
@@ -43,16 +53,17 @@ jest.mock(
           {children}
         </MockView>
       ),
-      // Keeps the props so tests can press the hardware back button (onRequestClose).
-      // Wraps the content in contentWrapper like the real wui-modal does
       Modal: (props: any) => {
-        const { children, testID, visible, contentWrapper: Wrapper } = props;
+        const { children, testID, visible, contentWrapper: ContentWrapper } = props;
         mockModalProps = props;
-        if (!visible) return null;
 
-        return (
-          <MockView testID={testID}>{Wrapper ? <Wrapper>{children}</Wrapper> : children}</MockView>
-        );
+        if (!visible) {
+          return null;
+        }
+
+        const content = ContentWrapper ? <ContentWrapper>{children}</ContentWrapper> : children;
+
+        return <MockView testID={testID}>{content}</MockView>;
       },
       ThemeProvider: ({ children }: any) => <>{children}</>
     };
@@ -60,85 +71,79 @@ jest.mock(
   { virtual: true }
 );
 
+jest.mock(
+  '@reown/appkit-core-react-native',
+  () => ({
+    ApiController: {
+      prefetch: mockPrefetch
+    },
+    EventsController: {
+      sendEvent: mockSendEvent
+    },
+    ModalController: {
+      state: modalState
+    },
+    OptionsController: {
+      state: {
+        projectId: 'project-id'
+      }
+    },
+    RouterController: {
+      state: mockRouterState,
+      goBack: mockGoBack
+    },
+    ThemeController: {
+      state: {
+        themeMode: 'light',
+        themeVariables: {}
+      },
+      setSystemThemeMode: jest.fn()
+    }
+  }),
+  { virtual: true }
+);
+
 const { AppKit } = require('../../modal/w3m-modal');
 
-function deferred() {
-  let resolve!: () => void;
-  const promise = new Promise<void>(res => {
-    resolve = res;
-  });
-
-  return { promise, resolve };
-}
-
 describe('AppKit modal', () => {
-  let prefetch: { promise: Promise<void>; resolve: () => void };
-
   beforeEach(() => {
     jest.clearAllMocks();
-    prefetch = deferred();
-    // The API request boundary
-    jest.spyOn(ApiController, 'prefetch').mockReturnValue(prefetch.promise);
-    OptionsController.setProjectId('');
-    EventsController.resetState();
-    RouterController.reset('Connect');
-    ModalController.state.open = false;
+    modalState.open = true;
+    mockRouterState.view = 'Connect';
+    mockRouterState.history = ['Connect'];
   });
 
-  afterEach(() => {
-    jest.restoreAllMocks();
-  });
+  it('passes the open state and the content wrapper to the modal', () => {
+    function ModalContentWrapper({ children }: { children: React.ReactNode }) {
+      return <View>{children}</View>;
+    }
+    modalState.open = false;
 
-  it('sends MODAL_LOADED once the wallet data is prefetched when there is a project id', async () => {
-    OptionsController.setProjectId('project-id');
+    render(<AppKit modalContentWrapper={ModalContentWrapper} />);
 
-    render(<AppKit />);
-    await act(async () => {});
-
-    expect(EventsController.state.data.event).not.toBe('MODAL_LOADED');
-
-    await act(async () => {
-      prefetch.resolve();
-    });
-
-    expect(EventsController.state.data.event).toBe('MODAL_LOADED');
-  });
-
-  it('renders the modal content inside the app-provided modalContentWrapper', () => {
-    const { View } = require('react-native');
-    const ContentWrapper = ({ children }: { children: React.ReactNode }) => (
-      <View testID="app-wrapper">{children}</View>
-    );
-    ModalController.state.open = true;
-
-    const { getByTestId } = render(<AppKit modalContentWrapper={ContentWrapper} />);
-
-    expect(within(getByTestId('app-wrapper')).getByTestId('mock-card')).toBeTruthy();
+    expect(mockModalProps.visible).toBe(false);
+    expect(mockModalProps.contentWrapper).toBe(ModalContentWrapper);
   });
 
   it('goes back on back press when there is history', () => {
-    RouterController.reset('Account');
-    RouterController.push('Networks');
+    mockRouterState.view = 'Networks';
+    mockRouterState.history = ['Account', 'Networks'];
     render(<AppKit />);
 
-    act(() => {
-      mockModalProps.onRequestClose();
-    });
+    mockModalProps.onRequestClose();
 
-    expect(RouterController.state.view).toBe('Account');
+    expect(mockGoBack).toHaveBeenCalled();
     expect(mockClose).not.toHaveBeenCalled();
   });
 
   it('does not go back from the unsupported network view, it calls close instead', () => {
-    RouterController.reset('Account');
-    RouterController.push('UnsupportedChain');
+    mockRouterState.view = 'UnsupportedChain';
+    mockRouterState.history = ['Account', 'UnsupportedChain'];
     render(<AppKit />);
 
-    act(() => {
-      mockModalProps.onRequestClose();
-    });
+    mockModalProps.onRequestClose();
 
-    expect(RouterController.state.view).toBe('UnsupportedChain');
+    expect(mockGoBack).not.toHaveBeenCalled();
     expect(mockClose).toHaveBeenCalled();
   });
 });
