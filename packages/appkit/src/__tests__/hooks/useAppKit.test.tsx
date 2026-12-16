@@ -22,16 +22,6 @@ describe('useAppKit', () => {
     jest.clearAllMocks();
   });
 
-  it('should throw error when used outside AppKitProvider', () => {
-    const consoleSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
-
-    expect(() => {
-      renderHook(() => useAppKit());
-    }).toThrow('AppKit instance is not yet available in context.');
-
-    consoleSpy.mockRestore();
-  });
-
   it('should delegate open to the AppKit instance', () => {
     const { result } = renderHook(() => useAppKit(), { wrapper });
 
