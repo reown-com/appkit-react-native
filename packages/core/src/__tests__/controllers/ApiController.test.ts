@@ -146,8 +146,7 @@ describe('ApiController', () => {
       jest.restoreAllMocks();
     });
 
-    // BUG: searchWallet sends the search text untrimmed, so '  rainbow  ' is a different query. Fixed in a separate PR; then change it.failing to it.
-    it.failing('should send the same search for text typed with surrounding spaces', async () => {
+    it('should send the same search for text typed with surrounding spaces', async () => {
       const getSpy = mockApi([]);
 
       await ApiController.searchWallet({ search: '  rainbow  ' });

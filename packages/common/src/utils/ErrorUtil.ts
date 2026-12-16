@@ -1,7 +1,11 @@
 export const ErrorUtil = {
   RPC_ERROR_CODE: {
     USER_REJECTED_REQUEST: 4001,
-    USER_REJECTED_METHODS: 5002
+    // WalletConnect "Rejected (User)" reason codes
+    USER_REJECTED: 5000,
+    USER_REJECTED_CHAINS: 5001,
+    USER_REJECTED_METHODS: 5002,
+    USER_REJECTED_EVENTS: 5003
   } as const,
   UniversalProviderErrors: {
     UNAUTHORIZED_DOMAIN_NOT_ALLOWED: {
@@ -61,15 +65,17 @@ export const ErrorUtil = {
   },
   isUserRejectedRequestError(error: any) {
     if (ErrorUtil.isRpcProviderError(error)) {
-      const isUserRejectedCode = error.code === ErrorUtil.RPC_ERROR_CODE.USER_REJECTED_REQUEST;
-      const isUserRejectedMethodsCode =
-        error.code === ErrorUtil.RPC_ERROR_CODE.USER_REJECTED_METHODS;
+      const codes = ErrorUtil.RPC_ERROR_CODE;
+      const userRejectedCodes: number[] = [
+        codes.USER_REJECTED_REQUEST,
+        codes.USER_REJECTED,
+        codes.USER_REJECTED_CHAINS,
+        codes.USER_REJECTED_METHODS,
+        codes.USER_REJECTED_EVENTS
+      ];
+      const isUserRejectedCode = userRejectedCodes.includes(error.code);
 
-      return (
-        isUserRejectedCode ||
-        isUserRejectedMethodsCode ||
-        ErrorUtil.isUserRejectedMessage(error.message)
-      );
+      return isUserRejectedCode || ErrorUtil.isUserRejectedMessage(error.message);
     }
 
     if (error instanceof Error) {
