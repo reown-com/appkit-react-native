@@ -69,22 +69,6 @@ jest.mock(
   { virtual: true }
 );
 
-// The shared react-native mock has no useWindowDimensions or FlatList, which the network views use
-const ReactNativeMock = require('react-native');
-ReactNativeMock.useWindowDimensions = () => ({ width: 375, height: 812 });
-ReactNativeMock.FlatList = ({
-  data,
-  renderItem,
-  ListHeaderComponent,
-  ListFooterComponent
-}: any) => (
-  <>
-    {ListHeaderComponent}
-    {data.map((item: unknown, index: number) => renderItem({ item, index }))}
-    {ListFooterComponent}
-  </>
-);
-
 const network = (id: number, name: string) =>
   ({
     id,

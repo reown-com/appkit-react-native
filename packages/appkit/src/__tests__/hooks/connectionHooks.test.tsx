@@ -200,6 +200,37 @@ describe('connection hooks', () => {
     ]);
   });
 
+  it('mark the accounts as smartAccount when the wallet session reports a smart account on the network', async () => {
+    const { result } = renderConnectionHooks();
+    const connector = new FakeConnector({
+      namespaces: {
+        eip155: {
+          accounts: [`eip155:1:${EVM_ADDRESS}`],
+          chains: ['eip155:1'],
+          methods: [],
+          events: []
+        }
+      } as Namespaces
+    });
+    const adapter = new FakeAdapter('eip155');
+    adapter.init({ connector });
+
+    await act(async () => {
+      ConnectionsController.setConnection({
+        accounts: [`eip155:1:${EVM_ADDRESS}`],
+        adapter,
+        caipNetwork: 'eip155:1',
+        namespace: 'eip155',
+        properties: { smartAccounts: [`eip155:1:${EVM_ADDRESS}`] }
+      });
+      ConnectionsController.setActiveNamespace('eip155');
+    });
+
+    expect(result.current.account.allAccounts).toEqual([
+      { address: EVM_ADDRESS, namespace: 'eip155', chainId: '1', type: 'smartAccount' }
+    ]);
+  });
+
   it('stay connected without a chain when the wallet is on a network the app did not configure', async () => {
     const { result } = renderConnectionHooks();
     await connectWallet({

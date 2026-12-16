@@ -47,7 +47,22 @@ jest.mock('react-native', () => {
     I18nManager: {
       isRTL: false
     },
-    useColorScheme: jest.fn().mockReturnValue('light')
+    useColorScheme: jest.fn().mockReturnValue('light'),
+    useWindowDimensions: jest.fn().mockReturnValue({ width: 375, height: 812 }),
+    // Renders every item with its header and footer; no virtualization
+    FlatList: ({ data, renderItem, ListHeaderComponent, ListFooterComponent }: any) => {
+      const { createElement, Fragment } = require('react');
+
+      return createElement(
+        Fragment,
+        null,
+        ListHeaderComponent,
+        ...(data ?? []).map((item: unknown, index: number) =>
+          createElement(Fragment, { key: index }, renderItem({ item, index }))
+        ),
+        ListFooterComponent
+      );
+    }
   };
 });
 
