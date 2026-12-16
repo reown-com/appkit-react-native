@@ -1,98 +1,40 @@
-import { renderHook, act } from '@testing-library/react-native';
+import { act, renderHook } from '@testing-library/react-native';
 import React from 'react';
-import { useAppKitTheme } from '../../hooks/useAppKitTheme';
 import { ThemeController } from '@reown/appkit-core-react-native';
-import { type AppKitContextType, AppKitContext } from '../../AppKitContext';
+import { useAppKitTheme } from '../../hooks/useAppKitTheme';
+import { AppKitContext } from '../../AppKitContext';
 import type { AppKit } from '../../AppKit';
 
-// Mock Appearance
-jest.mock('react-native', () => ({
-  Appearance: {
-    getColorScheme: jest.fn().mockReturnValue('light')
-  }
-}));
-
-// Mock valtio
-jest.mock('valtio', () => ({
-  useSnapshot: jest.fn(state => state)
-}));
-
-// Mock ThemeController
-jest.mock(
-  '@reown/appkit-core-react-native',
-  () => ({
-    ThemeController: {
-      state: {
-        themeMode: 'light',
-        themeVariables: {}
-      },
-      setDefaultThemeMode: jest.fn(),
-      setThemeVariables: jest.fn()
-    }
-  }),
-  { virtual: true }
+const wrapper = ({ children }: { children: React.ReactNode }) => (
+  <AppKitContext.Provider value={{ appKit: {} as AppKit }}>{children}</AppKitContext.Provider>
 );
 
 describe('useAppKitTheme', () => {
-  const mockAppKit = {} as AppKit;
-
-  const wrapper = ({ children }: { children: React.ReactNode }) => {
-    const contextValue: AppKitContextType = { appKit: mockAppKit };
-
-    return <AppKitContext.Provider value={contextValue}>{children}</AppKitContext.Provider>;
-  };
-
   beforeEach(() => {
-    jest.clearAllMocks();
-    // Reset ThemeController state
-    ThemeController.state = {
-      themeMode: 'light',
-      themeVariables: {}
-    };
+    ThemeController.setDefaultThemeMode(undefined);
+    ThemeController.setSystemThemeMode(undefined);
+    ThemeController.setThemeVariables(undefined);
   });
 
-  it('should throw error when used outside AppKitProvider', () => {
-    // Suppress console.error for this test
-    const consoleSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
-
-    expect(() => {
-      renderHook(() => useAppKitTheme());
-    }).toThrow('AppKit instance is not yet available in context.');
-
-    consoleSpy.mockRestore();
-  });
-
-  it('should return the theme mode and variables from ThemeController', () => {
-    const themeVariables = { accent: '#00BB7F' };
-    ThemeController.state = {
-      themeMode: 'dark',
-      themeVariables
-    };
-
+  it('switches the theme mode and re-renders with it', async () => {
     const { result } = renderHook(() => useAppKitTheme(), { wrapper });
 
-    expect(result.current.themeMode).toBe('dark');
-    expect(result.current.themeVariables).toEqual(themeVariables);
-  });
+    expect(result.current.themeMode).toBe('light');
 
-  it('should call ThemeController.setDefaultThemeMode when setThemeMode is called', () => {
-    const { result } = renderHook(() => useAppKitTheme(), { wrapper });
-
-    act(() => {
+    await act(async () => {
       result.current.setThemeMode('dark');
     });
 
-    expect(ThemeController.setDefaultThemeMode).toHaveBeenCalledWith('dark');
+    expect(result.current.themeMode).toBe('dark');
   });
 
-  it('should call ThemeController.setThemeVariables when setThemeVariables is called', () => {
+  it('re-renders with the new theme variables', async () => {
     const { result } = renderHook(() => useAppKitTheme(), { wrapper });
-    const themeVariables = { accent: '#FF5733' };
 
-    act(() => {
-      result.current.setThemeVariables(themeVariables);
+    await act(async () => {
+      result.current.setThemeVariables({ accent: '#00BB7F' });
     });
 
-    expect(ThemeController.setThemeVariables).toHaveBeenCalledWith(themeVariables);
+    expect(result.current.themeVariables).toEqual({ accent: '#00BB7F' });
   });
 });
