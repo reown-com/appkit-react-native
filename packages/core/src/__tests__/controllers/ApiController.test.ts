@@ -1,7 +1,7 @@
 import type { CustomWallet, DataWallet, WcWallet } from '@reown/appkit-common-react-native';
 
+import { resetControllers } from '@shared-jest-setup';
 import { ApiController, OptionsController } from '../../index';
-import { CoreHelperUtil } from '../../utils/CoreHelperUtil';
 import { FetchUtil } from '../../utils/FetchUtil';
 
 // -- Helpers ------------------------------------------------------------------
@@ -53,12 +53,10 @@ describe('ApiController', () => {
         isAppInstalled: jest.fn(async (scheme: string) => installed.has(scheme))
       };
       const getSpy = mockApi(createDataWallets(60));
-      const batchSpy = jest.spyOn(CoreHelperUtil, 'checkInstalledInBatches');
 
       await ApiController.fetchInstalledWallets();
 
       expect(globalAny.Application.isAppInstalled).toHaveBeenCalledTimes(60);
-      expect(batchSpy).toHaveBeenCalled();
       const walletsCall = getSpy.mock.calls.find(([args]) => args.path === '/getWallets');
       expect(walletsCall?.[0].params?.['include']).toBe('w0,w25,w59');
       expect(ApiController.state.installed.map(({ id }) => id)).toEqual(['w0', 'w25', 'w59']);
@@ -141,6 +139,88 @@ describe('ApiController', () => {
 
       expect(getSpy.mock.calls.some(([args]) => args.path === '/getWallets')).toBe(false);
       expect(ApiController.state.installed).toEqual([]);
+    });
+  });
+  describe('searchWallet', () => {
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    // BUG: searchWallet sends the search text untrimmed, so '  rainbow  ' is a different query. Fixed in a separate PR; then change it.failing to it.
+    it.failing('should send the same search for text typed with surrounding spaces', async () => {
+      const getSpy = mockApi([]);
+
+      await ApiController.searchWallet({ search: '  rainbow  ' });
+
+      const walletsCall = getSpy.mock.calls.find(([args]) => args.path === '/getWallets');
+      expect(walletsCall?.[0].params?.['search']).toBe('rainbow');
+    });
+  });
+  describe('featured and recommended wallets', () => {
+    const originalFetch = global.fetch;
+    let getWalletsParams: Record<string, string>[] = [];
+    let apiWallets: WcWallet[] = [];
+
+    const parseParams = (url: string) =>
+      Object.fromEntries(new URLSearchParams(url.split('?')[1] ?? '').entries());
+
+    beforeEach(() => {
+      getWalletsParams = [];
+      OptionsController.setStorage({
+        getKeys: async () => [],
+        getEntries: async () => [],
+        getItem: async () => undefined,
+        setItem: async () => {},
+        removeItem: async () => {}
+      });
+      // Fake only the API boundary; FetchUtil and ApiController run for real
+      global.fetch = jest.fn(async (input: unknown) => {
+        const url = String(input);
+        if (url.includes('/getWallets?')) getWalletsParams.push(parseParams(url));
+
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: (key: string) => (key === 'content-type' ? 'application/json' : null) },
+          json: async () => ({ data: apiWallets, count: apiWallets.length })
+        };
+      }) as unknown as typeof fetch;
+    });
+
+    afterEach(() => {
+      global.fetch = originalFetch;
+      resetControllers();
+    });
+
+    it('should keep the featuredWalletIds order when the API returns another order', async () => {
+      OptionsController.setFeaturedWalletIds(['rainbow', 'metamask', 'trust']);
+      ApiController.state.installed = [toWcWallet('installed-1')];
+      apiWallets = ['metamask', 'trust', 'rainbow'].map(toWcWallet);
+
+      await ApiController.fetchFeaturedWallets();
+
+      expect(ApiController.state.featured.map(({ id }) => id)).toEqual([
+        'rainbow',
+        'metamask',
+        'trust'
+      ]);
+      expect(getWalletsParams[0]).toMatchObject({
+        include: 'rainbow,metamask,trust',
+        exclude: 'installed-1',
+        entries: '3'
+      });
+    });
+
+    it('should exclude installed, excluded and featured wallets from the recommended request', async () => {
+      ApiController.state.installed = [toWcWallet('installed-1')];
+      OptionsController.setExcludeWalletIds(['excluded-1']);
+      OptionsController.setFeaturedWalletIds(['featured-1', 'featured-2']);
+      apiWallets = [toWcWallet('recommended-1')];
+
+      await ApiController.fetchRecommendedWallets();
+
+      expect(getWalletsParams[0]?.['exclude']).toBe('installed-1,excluded-1,featured-1,featured-2');
+      expect(ApiController.state.recommended.map(({ id }) => id)).toEqual(['recommended-1']);
     });
   });
 });

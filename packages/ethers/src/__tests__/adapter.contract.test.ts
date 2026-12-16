@@ -19,8 +19,10 @@ describeAdapterContract({
   name: 'EthersAdapter',
   createAdapter: () => new EthersAdapter(),
   namespace: 'eip155',
+  adapterType: 'ethers',
   chains: ['1', '137'],
   address: ADDRESS,
+  otherAddress: '0xabcdefabcdefabcdefabcdefabcdefabcdefabcd',
   network: polygon
 });
 

@@ -35,9 +35,9 @@ let POLYGON: AppKitNetwork;
 let BASE: AppKitNetwork;
 let SOLANA: AppKitNetwork;
 
-function createAdapter() {
+function createAdapter(connector: object = { type: 'walletconnect' }) {
   return {
-    connector: { type: 'walletconnect' },
+    connector,
     removeAllListeners: jest.fn(),
     disconnect: jest.fn().mockResolvedValue(undefined),
     removeConnector: jest.fn()
@@ -417,21 +417,6 @@ describe('ConnectionsController.fetchBalance', () => {
     expect(getBalance).not.toHaveBeenCalled();
   });
 
-  it('does not leave an unhandled rejection when called without awaiting', async () => {
-    const onUnhandled = jest.fn();
-    process.on('unhandledRejection', onUnhandled);
-
-    try {
-      core.ConnectionsController.fetchBalance();
-      await flush();
-      await flush();
-    } finally {
-      process.off('unhandledRejection', onUnhandled);
-    }
-
-    expect(onUnhandled).not.toHaveBeenCalled();
-  });
-
   it('stores the fetched balances for the active address', async () => {
     jest.spyOn(core.BlockchainApiController, 'getBalance').mockResolvedValue({
       balances: [
@@ -460,14 +445,91 @@ describe('ConnectionsController.fetchBalance', () => {
     expect(core.ConnectionsController.state.balances).toHaveLength(1);
   });
 
-  it('shows an error when the balance request fails', async () => {
+  it('reports a failed balance request without rejecting, even when not awaited', async () => {
     jest
       .spyOn(core.BlockchainApiController, 'getBalance')
       .mockRejectedValue(new Error('network down'));
     connectEvm();
     core.ConnectionsController.setActiveNamespace('eip155');
+    const onUnhandled = jest.fn();
+    process.on('unhandledRejection', onUnhandled);
 
-    await expect(core.ConnectionsController.fetchBalance()).resolves.toBeUndefined();
+    try {
+      // Event handlers call it without awaiting
+      core.ConnectionsController.fetchBalance();
+      await flush();
+      await flush();
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
+
+    expect(onUnhandled).not.toHaveBeenCalled();
     expect(core.SnackController.showError).toHaveBeenCalledWith('Failed to get account balance');
+    expect(core.ConnectionsController.state.activeBalance).toBeUndefined();
+  });
+});
+
+// -- Multiple namespaces ------------------------------------------------------
+describe('ConnectionsController with several namespaces', () => {
+  const SOLANA_NETWORK_ID = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp';
+
+  function connectBoth(connector?: object) {
+    const evmAdapter = createAdapter(connector);
+    const solanaAdapter = createAdapter(connector);
+    connectEvm({ adapter: evmAdapter, accounts: [EVM_EOA] });
+    core.ConnectionsController.setConnection({
+      namespace: 'solana',
+      adapter: solanaAdapter,
+      accounts: [SOL_ADDRESS],
+      caipNetwork: SOLANA_NETWORK_ID
+    });
+  }
+
+  beforeEach(() => {
+    core.ConnectionsController.setNetworks([MAINNET, SOLANA]);
+  });
+
+  it('switching to a Solana network makes Solana the active namespace', async () => {
+    connectBoth();
+    core.ConnectionsController.setActiveNamespace('eip155');
+
+    core.ConnectionsController.setActiveNetwork('solana', SOLANA_NETWORK_ID);
+
+    await flush();
+    expect(core.ConnectionsController.state.activeNamespace).toBe('solana');
+    expect(core.ConnectionsController.state.activeAddress).toBe(SOL_ADDRESS);
+    expect(core.ConnectionsController.state.activeNetwork).toEqual(SOLANA);
+    await expect(core.StorageUtil.getActiveNamespace()).resolves.toBe('solana');
+  });
+
+  it('disconnecting a connector shared by both namespaces clears both and the stored namespace', async () => {
+    const shared = { type: 'walletconnect' };
+    connectBoth(shared);
+    core.ConnectionsController.setActiveNamespace('solana');
+    await flush();
+
+    // Disconnecting the other namespace must still clear the active one, as it uses the same wallet
+    await core.ConnectionsController.disconnect('eip155');
+
+    await flush();
+    expect(core.ConnectionsController.state.connections.size).toBe(0);
+    expect(core.ConnectionsController.state.activeNamespace).toBeUndefined();
+    expect(core.ConnectionsController.state.isConnected).toBe(false);
+    await expect(core.StorageUtil.getActiveNamespace()).resolves.toBeUndefined();
+  });
+
+  it('disconnecting one connector keeps the namespace of another connector', async () => {
+    // Each namespace gets its own connector object
+    connectBoth();
+    core.ConnectionsController.setActiveNamespace('solana');
+    await flush();
+
+    await core.ConnectionsController.disconnect('eip155');
+
+    await flush();
+    expect([...core.ConnectionsController.state.connections.keys()]).toEqual(['solana']);
+    expect(core.ConnectionsController.state.activeNamespace).toBe('solana');
+    expect(core.ConnectionsController.state.activeAddress).toBe(SOL_ADDRESS);
+    await expect(core.StorageUtil.getActiveNamespace()).resolves.toBe('solana');
   });
 });
