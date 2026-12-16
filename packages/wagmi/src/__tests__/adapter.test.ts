@@ -2,6 +2,7 @@ import { EventEmitter } from 'events';
 import type { AppKitNetwork, WalletConnector } from '@reown/appkit-common-react-native';
 import { mainnet, polygon } from 'viem/chains';
 import { disconnect as disconnectWagmi } from '@wagmi/core';
+import { SwitchChainError, UserRejectedRequestError } from 'viem';
 import { WagmiAdapter } from '../adapter';
 
 // The `wagmi` package pulls in React; the connector only needs what it re-exports from @wagmi/core
@@ -229,5 +230,83 @@ describe('WagmiAdapter', () => {
         expect(adapter.wagmiConfig.connectors).toHaveLength(0);
       }
     );
+  });
+
+  describe('switching to a chain the wallet has not added', () => {
+    // What the connector must send so the wallet can add Polygon
+    const addPolygonParams = {
+      chainId: '0x89',
+      chainName: polygon.name,
+      nativeCurrency: polygon.nativeCurrency,
+      rpcUrls: [polygon.rpcUrls.default.http[0]],
+      blockExplorerUrls: [polygon.blockExplorers.default.url]
+    };
+
+    const methodsRequested = (provider: FakeProvider) =>
+      provider.request.mock.calls.map(([args]) => args.method);
+
+    const setupWallet = async () => {
+      const wallet = createWalletConnector(ADDRESS_1);
+      await initLikeAppKit(adapter, wallet.connector);
+      wallet.provider.request.mockClear();
+
+      return wallet;
+    };
+
+    it.each([
+      ['on the error', { code: 4902, message: 'Unrecognized chain ID "0x89".' }],
+      [
+        'nested under data.originalError',
+        { code: -32603, message: 'Internal error', data: { originalError: { code: 4902 } } }
+      ]
+    ])('adds the chain when the wallet answers 4902 (%s)', async (_, switchError) => {
+      const { provider } = await setupWallet();
+      provider.request.mockRejectedValueOnce(switchError).mockResolvedValueOnce(null);
+
+      await expect(adapter.switchNetwork(polygonNetwork)).resolves.toBeUndefined();
+
+      expect(provider.request).toHaveBeenCalledTimes(2);
+      expect(provider.request).toHaveBeenNthCalledWith(1, {
+        method: 'wallet_switchEthereumChain',
+        params: [{ chainId: '0x89' }]
+      });
+      expect(provider.request).toHaveBeenNthCalledWith(2, {
+        method: 'wallet_addEthereumChain',
+        params: [addPolygonParams]
+      });
+    });
+
+    it('throws UserRejectedRequestError when the wallet refuses to add the chain', async () => {
+      const { provider } = await setupWallet();
+      provider.request
+        .mockRejectedValueOnce({ code: 4902, message: 'Unrecognized chain ID "0x89".' })
+        .mockRejectedValueOnce({ code: 4001, message: 'User rejected the request.' });
+
+      await expect(adapter.switchNetwork(polygonNetwork)).rejects.toBeInstanceOf(
+        UserRejectedRequestError
+      );
+      expect(methodsRequested(provider)).toEqual([
+        'wallet_switchEthereumChain',
+        'wallet_addEthereumChain'
+      ]);
+    });
+
+    it('throws SwitchChainError without adding the chain for other wallet errors', async () => {
+      const { provider } = await setupWallet();
+      provider.request.mockRejectedValueOnce({ code: -32603, message: 'Internal error' });
+
+      await expect(adapter.switchNetwork(polygonNetwork)).rejects.toBeInstanceOf(SwitchChainError);
+      expect(methodsRequested(provider)).toEqual(['wallet_switchEthereumChain']);
+    });
+
+    it('throws UserRejectedRequestError without adding the chain when the user rejects the switch', async () => {
+      const { provider } = await setupWallet();
+      provider.request.mockRejectedValueOnce({ code: 4001, message: 'User rejected the request.' });
+
+      await expect(adapter.switchNetwork(polygonNetwork)).rejects.toBeInstanceOf(
+        UserRejectedRequestError
+      );
+      expect(methodsRequested(provider)).toEqual(['wallet_switchEthereumChain']);
+    });
   });
 });
