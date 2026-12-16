@@ -1,12 +1,11 @@
 import { resetControllers } from '@shared-jest-setup';
 import {
-  EVMAdapter,
   SolanaBaseAdapter,
   type AppKitNetwork,
   type Balance,
-  type CaipAddress,
-  type Provider
+  type CaipAddress
 } from '@reown/appkit-common-react-native';
+import { mainnet, TestEvmAdapter } from '@shared-test-utils/evmWalletFake';
 import {
   ConnectionsController,
   RouterController,
@@ -14,43 +13,7 @@ import {
   SnackController
 } from '../../index';
 
-// -- Wallets (the only fakes) -------------------------------------------------------- //
-type WalletRequest = { method: string; params: any[]; chainId?: string };
-
-class TestEvmAdapter extends EVMAdapter {
-  public walletRequests: WalletRequest[] = [];
-  public rejectWith?: unknown;
-
-  private provider = {
-    request: async ({ method, params }: { method: string; params: any[] }, chainId?: string) => {
-      this.walletRequests.push({ method, params, chainId });
-      if (this.rejectWith) throw this.rejectWith;
-
-      return '0xtxhash';
-    }
-  } as unknown as Provider;
-
-  constructor() {
-    super({ supportedNamespace: 'eip155', adapterType: 'wagmi' });
-  }
-
-  override getProvider() {
-    return this.provider;
-  }
-
-  async disconnect() {}
-  getSupportedNamespace() {
-    return 'eip155' as const;
-  }
-  async getBalance() {
-    return { amount: '0', symbol: 'ETH' };
-  }
-  getAccounts() {
-    return undefined;
-  }
-  async switchNetwork() {}
-}
-
+// -- Wallets (the only fakes; the EVM one is shared) --------------------------------- //
 class TestSolanaAdapter extends SolanaBaseAdapter {
   public sendTransaction = jest.fn(async (_data: any) => 'solana-signature');
   public signTransaction = jest.fn(async () => null);
@@ -81,15 +44,6 @@ const SOLANA_CHAIN = '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp';
 const SOL_ACCOUNT = '7cVfgArCheMR6Cs4t6vz5rfnqd56vZq4ndaBrY5xkxXy';
 const SOL_RECEIVER = '9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM';
 const USDC_MINT = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
-
-const mainnet: AppKitNetwork = {
-  id: 1,
-  name: 'Ethereum',
-  nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
-  rpcUrls: { default: { http: ['https://rpc.example'] } },
-  chainNamespace: 'eip155',
-  caipNetworkId: 'eip155:1'
-};
 
 const solanaMainnet: AppKitNetwork = {
   id: SOLANA_CHAIN,

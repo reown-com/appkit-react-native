@@ -1,11 +1,12 @@
 import { resetControllers } from '@shared-jest-setup';
 import type {
-  AppKitNetwork,
   BlockchainAdapter,
   CaipAddress,
   Transaction,
   TransactionTransfer
 } from '@reown/appkit-common-react-native';
+import { createBlockchainApiFake, type ApiHandler } from '@shared-test-utils/blockchainApiFake';
+import { mainnet } from '@shared-test-utils/evmWalletFake';
 import {
   ConnectionsController,
   OptionsController,
@@ -14,47 +15,13 @@ import {
 } from '../../index';
 
 // -- Blockchain API (fake at the fetch boundary) ------------------------------------- //
-type ApiCall = { path: string; params: Record<string, string> };
-
-const API_URL = 'https://rpc.walletconnect.org';
 const ACCOUNT = '0x1111111111111111111111111111111111111111';
 const CAIP_ACCOUNT: CaipAddress = `eip155:1:${ACCOUNT}`;
 const HISTORY_PATH = `/v1/account/${ACCOUNT}/history`;
 
-let apiCalls: ApiCall[] = [];
-let history: (call: ApiCall) => unknown;
-const originalFetch = global.fetch;
-
-const response = (status: number, body: unknown) => ({
-  ok: status < 400,
-  status,
-  statusText: status < 400 ? 'OK' : 'Error',
-  headers: { get: (key: string) => (key === 'content-type' ? 'application/json' : null) },
-  json: async () => body,
-  text: async () => JSON.stringify(body)
-});
-
-const fakeFetch = jest.fn(async (input: unknown) => {
-  const url = String(input);
-  if (!url.startsWith(API_URL)) return response(200, {});
-
-  const [path = '', query = ''] = url.slice(API_URL.length).split('?');
-  const params = Object.fromEntries(
-    query
-      .split('&')
-      .filter(Boolean)
-      .map(pair => pair.split('=').map(decodeURIComponent) as [string, string])
-  );
-  const call = { path, params };
-  apiCalls.push(call);
-
-  if (path !== HISTORY_PATH) return response(404, { message: 'not found' });
-  try {
-    return response(200, history(call));
-  } catch (error) {
-    return response(500, { message: (error as Error).message });
-  }
-});
+let history: ApiHandler;
+const api = createBlockchainApiFake({ [`GET ${HISTORY_PATH}`]: call => history(call) });
+const { calls: apiCalls } = api;
 
 // -- Fixtures ------------------------------------------------------------------------ //
 const transfer = (overrides: Partial<TransactionTransfer> = {}): TransactionTransfer => ({
@@ -96,15 +63,14 @@ const ids = (transactions: Transaction[]) => transactions.map(t => t.id);
 describe('TransactionsController', () => {
   beforeEach(() => {
     jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'] });
-    global.fetch = fakeFetch as unknown as typeof fetch;
-    apiCalls = [];
+    api.install();
     OptionsController.setProjectId('test-project-id');
   });
 
   afterEach(() => {
     jest.clearAllTimers();
     jest.useRealTimers();
-    global.fetch = originalFetch;
+    api.uninstall();
     resetControllers();
   });
 
@@ -193,15 +159,7 @@ describe('TransactionsController', () => {
 
   describe('getTransactionsByYearAndMonth', () => {
     it('keeps only the connected chain, groups by year and month, newest first, without duplicates', async () => {
-      const network: AppKitNetwork = {
-        id: 1,
-        name: 'Ethereum',
-        nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
-        rpcUrls: { default: { http: ['https://rpc.example'] } },
-        chainNamespace: 'eip155',
-        caipNetworkId: 'eip155:1'
-      };
-      ConnectionsController.setNetworks([network]);
+      ConnectionsController.setNetworks([mainnet]);
       ConnectionsController.setConnection({
         namespace: 'eip155',
         adapter: {} as BlockchainAdapter,

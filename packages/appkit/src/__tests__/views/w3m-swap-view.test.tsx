@@ -1,10 +1,7 @@
 import { act, fireEvent, render } from '@testing-library/react-native';
-import {
-  EVMAdapter,
-  type AppKitNetwork,
-  type CaipAddress,
-  type Provider
-} from '@reown/appkit-common-react-native';
+import type { CaipAddress } from '@reown/appkit-common-react-native';
+import { createBlockchainApiFake } from '@shared-test-utils/blockchainApiFake';
+import { mainnet, TestEvmAdapter } from '@shared-test-utils/evmWalletFake';
 import {
   ConnectionsController,
   OptionsController,
@@ -35,45 +32,7 @@ jest.mock('../../views/w3m-swap-view/components/select-token-modal', () => ({
   SwapSelectTokenModal: () => null
 }));
 
-// -- Wallet (fake at the provider boundary) ------------------------------------------ //
-type WalletRequest = { method: string; params: any[]; chainId?: string };
-
-class TestEvmAdapter extends EVMAdapter {
-  public walletRequests: WalletRequest[] = [];
-
-  private provider = {
-    request: async ({ method, params }: { method: string; params: any[] }, chainId?: string) => {
-      this.walletRequests.push({ method, params, chainId });
-
-      return '0xtxhash';
-    }
-  } as unknown as Provider;
-
-  constructor() {
-    super({ supportedNamespace: 'eip155', adapterType: 'wagmi' });
-  }
-
-  override getProvider() {
-    return this.provider;
-  }
-
-  async disconnect() {}
-  getSupportedNamespace() {
-    return 'eip155' as const;
-  }
-  async getBalance() {
-    return { amount: '0', symbol: 'ETH' };
-  }
-  getAccounts() {
-    return undefined;
-  }
-  async switchNetwork() {}
-}
-
 // -- Blockchain API (fake at the fetch boundary) ------------------------------------- //
-type ApiCall = { method: string; path: string; params: Record<string, string>; body?: any };
-
-const API_URL = 'https://rpc.walletconnect.org';
 const ACCOUNT = '0x1111111111111111111111111111111111111111';
 const CAIP_ACCOUNT: CaipAddress = `eip155:1:${ACCOUNT}`;
 const ROUTER = '0x2222222222222222222222222222222222222222';
@@ -81,10 +40,7 @@ const ETH: CaipAddress = 'eip155:1:0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
 const USDC: CaipAddress = 'eip155:1:0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48';
 const SWAP_DATA = '0x12aa3caeswap';
 
-let apiCalls: ApiCall[] = [];
-const originalFetch = global.fetch;
-
-const routes: Record<string, (call: ApiCall) => unknown> = {
+const api = createBlockchainApiFake({
   'GET /v1/supported-chains': () => ({ http: ['eip155:1'], ws: [] }),
   'GET /v1/convert/tokens': () => ({
     tokens: [
@@ -132,47 +88,8 @@ const routes: Record<string, (call: ApiCall) => unknown> = {
       eip155: { gas: '210000', gasPrice: '20000000000' }
     }
   })
-};
-
-const response = (status: number, body: unknown) => ({
-  ok: status < 400,
-  status,
-  statusText: status < 400 ? 'OK' : 'Error',
-  headers: { get: (key: string) => (key === 'content-type' ? 'application/json' : null) },
-  json: async () => body,
-  text: async () => JSON.stringify(body)
 });
-
-const fakeFetch = jest.fn(async (input: unknown, init?: { method?: string; body?: string }) => {
-  const url = String(input);
-  if (!url.startsWith(API_URL)) return response(200, {});
-
-  const [path = '', query = ''] = url.slice(API_URL.length).split('?');
-  const call: ApiCall = {
-    method: init?.method ?? 'GET',
-    path,
-    params: Object.fromEntries(
-      query
-        .split('&')
-        .filter(Boolean)
-        .map(pair => pair.split('=').map(decodeURIComponent) as [string, string])
-    ),
-    body: init?.body ? JSON.parse(init.body) : undefined
-  };
-  apiCalls.push(call);
-  const handler = routes[`${call.method} ${call.path}`];
-
-  return handler ? response(200, handler(call)) : response(404, { message: 'not found' });
-});
-
-const mainnet: AppKitNetwork = {
-  id: 1,
-  name: 'Ethereum',
-  nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
-  rpcUrls: { default: { http: ['https://rpc.example'] } },
-  chainNamespace: 'eip155',
-  caipNetworkId: 'eip155:1'
-};
+const { calls: apiCalls } = api;
 
 // Lets pending requests and the state updates they trigger finish
 const settle = () =>
@@ -186,8 +103,7 @@ describe('Swap flow', () => {
 
   beforeEach(async () => {
     jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'] });
-    global.fetch = fakeFetch as unknown as typeof fetch;
-    apiCalls = [];
+    api.install();
     OptionsController.setProjectId('test-project-id');
 
     wallet = new TestEvmAdapter();
@@ -207,7 +123,7 @@ describe('Swap flow', () => {
   afterEach(() => {
     jest.clearAllTimers();
     jest.useRealTimers();
-    global.fetch = originalFetch;
+    api.uninstall();
     SwapController.resetState();
   });
 

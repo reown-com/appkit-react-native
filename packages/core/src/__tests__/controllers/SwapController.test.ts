@@ -1,10 +1,7 @@
 import { resetControllers } from '@shared-jest-setup';
-import {
-  EVMAdapter,
-  type AppKitNetwork,
-  type CaipAddress,
-  type Provider
-} from '@reown/appkit-common-react-native';
+import type { CaipAddress } from '@reown/appkit-common-react-native';
+import { createBlockchainApiFake } from '@shared-test-utils/blockchainApiFake';
+import { mainnet, TestEvmAdapter } from '@shared-test-utils/evmWalletFake';
 import {
   ConnectionsController,
   EventsController,
@@ -14,102 +11,9 @@ import {
   SwapController
 } from '../../index';
 
-// -- Wallet (the only fake on the wallet side) --------------------------------------- //
-type WalletRequest = { method: string; params: any[]; chainId?: string };
-
-class TestEvmAdapter extends EVMAdapter {
-  public walletRequests: WalletRequest[] = [];
-  public rejectWith?: unknown;
-
-  private provider = {
-    request: async ({ method, params }: { method: string; params: any[] }, chainId?: string) => {
-      this.walletRequests.push({ method, params, chainId });
-      if (method === 'eth_estimateGas') return '0xea60'; // 60,000
-      if (method === 'eth_sendTransaction') {
-        if (this.rejectWith) throw this.rejectWith;
-
-        return '0xtxhash';
-      }
-
-      return undefined;
-    }
-  } as unknown as Provider;
-
-  constructor() {
-    super({ supportedNamespace: 'eip155', adapterType: 'wagmi' });
-  }
-
-  override getProvider() {
-    return this.provider;
-  }
-
-  sentTransactions() {
-    return this.walletRequests.filter(r => r.method === 'eth_sendTransaction');
-  }
-
-  async disconnect() {}
-  getSupportedNamespace() {
-    return 'eip155' as const;
-  }
-  async getBalance() {
-    return { amount: '0', symbol: 'ETH' };
-  }
-  getAccounts() {
-    return undefined;
-  }
-  async switchNetwork() {}
-}
-
-// -- Blockchain API (fake at the fetch boundary) ------------------------------------- //
-type ApiCall = { method: string; path: string; params: Record<string, string>; body?: any };
-type Handler = (call: ApiCall) => unknown;
-
-const API_URL = 'https://rpc.walletconnect.org';
-let apiCalls: ApiCall[] = [];
-let routes: Record<string, Handler> = {};
-const originalFetch = global.fetch;
-
-const response = (status: number, body: unknown) => ({
-  ok: status < 400,
-  status,
-  statusText: status < 400 ? 'OK' : 'Error',
-  headers: { get: (key: string) => (key === 'content-type' ? 'application/json' : null) },
-  json: async () => body,
-  text: async () => JSON.stringify(body)
-});
-
-const parseParams = (query = '') =>
-  Object.fromEntries(
-    query
-      .split('&')
-      .filter(Boolean)
-      .map(pair => pair.split('=').map(decodeURIComponent) as [string, string])
-  );
-
-const fakeFetch = jest.fn(async (input: unknown, init?: { method?: string; body?: string }) => {
-  const url = String(input);
-  if (!url.startsWith(API_URL)) return response(200, {});
-
-  const [path = '', query] = url.slice(API_URL.length).split('?');
-  const call: ApiCall = {
-    method: init?.method ?? 'GET',
-    path,
-    params: parseParams(query),
-    body: init?.body ? JSON.parse(init.body) : undefined
-  };
-  apiCalls.push(call);
-
-  const handler = routes[`${call.method} ${call.path}`];
-  if (!handler) return response(404, { message: `No route for ${call.method} ${call.path}` });
-  try {
-    return response(200, handler(call));
-  } catch (error) {
-    return response(500, { message: (error as Error).message });
-  }
-});
-
-const requestsTo = (method: string, path: string) =>
-  apiCalls.filter(c => c.method === method && c.path === path);
+// -- Blockchain API (fake at the fetch boundary); the wallet is the only other fake ---- //
+const blockchainApi = createBlockchainApiFake();
+const { routes, requestsTo } = blockchainApi;
 
 // -- Fixtures ------------------------------------------------------------------------ //
 const ACCOUNT = '0x1111111111111111111111111111111111111111';
@@ -122,15 +26,6 @@ const APPROVE_DATA = '0x095ea7b3approve';
 const SWAP_DATA = '0x12aa3caeswap';
 const MAX_ALLOWANCE = (2n ** 256n - 1n).toString();
 
-const mainnet: AppKitNetwork = {
-  id: 1,
-  name: 'Ethereum',
-  nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
-  rpcUrls: { default: { http: ['https://rpc.example'] } },
-  chainNamespace: 'eip155',
-  caipNetworkId: 'eip155:1'
-};
-
 const listToken = (address: CaipAddress, symbol: string, decimals: number) => ({
   name: symbol,
   symbol,
@@ -142,7 +37,7 @@ const listToken = (address: CaipAddress, symbol: string, decimals: number) => ({
 function setUpApi({ nativeBalance = '2', usdcBalance = '500' } = {}) {
   let allowance = MAX_ALLOWANCE;
 
-  routes = {
+  blockchainApi.setRoutes({
     'GET /v1/supported-chains': () => ({ http: ['eip155:1'], ws: [] }),
     'GET /v1/convert/tokens': () => ({
       tokens: [listToken(USDC, 'USDC', 6), listToken(ETH, 'ETH', 18)]
@@ -211,7 +106,7 @@ function setUpApi({ nativeBalance = '2', usdcBalance = '500' } = {}) {
       }
     }),
     [`GET /v1/account/${ACCOUNT}/history`]: () => ({ data: [], next: null })
-  };
+  });
 
   return {
     setAllowance: (value: string) => {
@@ -269,8 +164,7 @@ async function openSwapUsdcToEth(amount: string) {
 describe('SwapController', () => {
   beforeEach(() => {
     jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'] });
-    global.fetch = fakeFetch as unknown as typeof fetch;
-    apiCalls = [];
+    blockchainApi.install();
     OptionsController.setProjectId('test-project-id');
     RouterController.reset('Account');
     RouterController.push('Swap');
@@ -279,7 +173,7 @@ describe('SwapController', () => {
   afterEach(() => {
     jest.clearAllTimers();
     jest.useRealTimers();
-    global.fetch = originalFetch;
+    blockchainApi.uninstall();
     resetControllers();
   });
 
