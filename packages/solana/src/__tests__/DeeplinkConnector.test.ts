@@ -118,6 +118,50 @@ describe('DeeplinkConnector', () => {
     expect(onAccountsChanged).toHaveBeenCalledWith(['address']);
   });
 
+  it('clears the session when the user rejects the connection, and can connect again', async () => {
+    await connector.init({ storage: storage.storage, metadata });
+    behaviour['connect'] = 'reject';
+
+    const rejected = track(connector.connect({ defaultNetwork: solana }));
+    await flushPromises();
+
+    expect(rejected.status).toBe('rejected');
+    expect(rejected.error?.message).toMatch(/User rejected the request/);
+    expect(connector.isConnected()).toBe(false);
+    expect(() => connector.getNamespaces()).toThrow(/not connected/i);
+    expect(connector.getChainId('solana')).toBeUndefined();
+    expect(storage.data.has(PROVIDER_SESSION_KEY)).toBe(false);
+    expect(storage.data.has(CONNECTOR_SESSION_KEY)).toBe(false);
+
+    behaviour['connect'] = 'approve';
+    const retried = track(connector.connect({ defaultNetwork: solana }));
+    await flushPromises();
+    expect(retried.status).toBe('resolved');
+    expect(connector.getNamespaces()['solana']?.accounts).toEqual([
+      `${solana.caipNetworkId}:${wallet.userPublicKey}`
+    ]);
+  });
+
+  it('ends up disconnected, with nothing stored, when the user rejects the reconnect of a network switch', async () => {
+    await connect();
+    behaviour['connect'] = 'reject';
+
+    const result = track(connector.switchNetwork(solanaDevnet));
+    await flushPromises();
+
+    expect(result.status).toBe('rejected');
+    expect(openedMethods()).toEqual(['connect', 'disconnect', 'connect']);
+    expect(connector.isConnected()).toBe(false);
+    expect(connector.getChainId('solana')).toBeUndefined();
+    expect(storage.data.has(PROVIDER_SESSION_KEY)).toBe(false);
+    expect(storage.data.has(CONNECTOR_SESSION_KEY)).toBe(false);
+
+    // A restart doesn't bring back the old session
+    const restored = new PhantomConnector();
+    await restored.init({ storage: storage.storage, metadata });
+    expect(restored.isConnected()).toBe(false);
+  });
+
   describe('restoreSession', () => {
     const storeCorruptedSession = () => {
       // A session the provider can read but that can't be used (no user public key)
@@ -184,6 +228,68 @@ describe('DeeplinkConnector', () => {
       expect(restored.isConnected()).toBe(true);
       expect(restored.getChainId('solana')).toBe(solana.caipNetworkId);
       expect(env.openURL).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('restored Phantom session', () => {
+    const restart = async () => {
+      await connect();
+      env.openURL.mockClear();
+      const restored = new PhantomConnector();
+      await restored.init({ storage: storage.storage, metadata });
+
+      return restored;
+    };
+
+    it('signs with the stored session without connecting again', async () => {
+      const restored = await restart();
+
+      const pending = track(
+        restored
+          .getProvider()
+          .request({ method: 'solana_signMessage', params: { message: 'hello' } })
+      );
+      await flushPromises();
+
+      expect(openedMethods()).toEqual(['signMessage']);
+      const [url] = env.openURL.mock.calls[0];
+      // The wallet can read the request: same dapp key pair and session token as before the restart
+      expect(wallet.readRequestPayload(url).session).toBe('session-1');
+
+      env.sendUrl(wallet.signReply(url, { signature: 'sig' }));
+      await flushPromises();
+      expect(pending.value).toEqual({ signature: 'sig' });
+    });
+
+    it("rebuilds the account from the wallet session when the connector's data is missing", async () => {
+      await connect();
+      const namespaces = connector.getNamespaces();
+      storage.data.delete(CONNECTOR_SESSION_KEY);
+
+      const restored = new PhantomConnector();
+      await restored.init({ storage: storage.storage, metadata });
+
+      expect(restored.isConnected()).toBe(true);
+      expect(restored.getNamespaces()).toEqual(namespaces);
+      expect(restored.getChainId('solana')).toBe(solana.caipNetworkId);
+      expect(storage.data.has(CONNECTOR_SESSION_KEY)).toBe(true);
+      expect(env.openURL).toHaveBeenCalledTimes(1); // only the first connect
+    });
+
+    it('restores the network the wallet connected to', async () => {
+      await connector.init({ storage: storage.storage, metadata });
+      const connected = track(connector.connect({ defaultNetwork: solanaDevnet }));
+      await flushPromises();
+      expect(connected.status).toBe('resolved');
+      storage.data.delete(CONNECTOR_SESSION_KEY);
+
+      const restored = new PhantomConnector();
+      await restored.init({ storage: storage.storage, metadata });
+
+      expect(restored.getChainId('solana')).toBe(solanaDevnet.caipNetworkId);
+      expect(restored.getNamespaces()['solana']?.accounts).toEqual([
+        `${solanaDevnet.caipNetworkId}:${wallet.userPublicKey}`
+      ]);
     });
   });
 

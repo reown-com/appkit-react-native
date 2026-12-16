@@ -271,6 +271,39 @@ describe('SolanaAdapter', () => {
         })
       ).rejects.toThrow('no RPC URL available');
     });
+
+    it("doesn't send anything when the user rejects signing", async () => {
+      const wallet = connect('walletconnect', 'transaction');
+      wallet.request.mockRejectedValueOnce(new Error('User rejected the request'));
+
+      await expect(
+        adapter.sendTransaction({
+          fromAddress: ADDRESSES.sender,
+          toAddress: ADDRESSES.recipient,
+          amount: 1,
+          network: createNetwork(rpc.url)
+        })
+      ).rejects.toThrow('User rejected the request');
+      expect(rpc.sentTransactions).toHaveLength(0);
+    });
+
+    it("doesn't send a transaction the wallet returned unsigned", async () => {
+      const wallet = connect('walletconnect', 'transaction');
+      // The wallet echoes the transaction back without its signature
+      wallet.request.mockImplementationOnce(async ({ params }) => ({
+        transaction: params.transaction
+      }));
+
+      await expect(
+        adapter.sendTransaction({
+          fromAddress: ADDRESSES.sender,
+          toAddress: ADDRESSES.recipient,
+          amount: 1,
+          network: createNetwork(rpc.url)
+        })
+      ).rejects.toThrow('SolanaAdapter:sendTransaction');
+      expect(rpc.sentTransactions).toHaveLength(0);
+    });
   });
 
   describe('sendTransaction (SPL tokens)', () => {
@@ -640,6 +673,42 @@ describe('SolanaAdapter', () => {
         expect(signed).toBeInstanceOf(Uint8Array);
         expect(verifySenderSignature(decodeTransaction(signed))).toBe(true);
       });
+    });
+  });
+
+  // Solflare uses the same deeplink protocol as Phantom: base58, not base64
+  it('sends and reads base58 transactions with a Solflare wallet', async () => {
+    const wallet = createFakeWallet('phantom', 'transaction');
+    adapter.init({
+      connector: { ...createFakeConnector('phantom', wallet), type: 'solflare' } as any
+    });
+    const transaction = new FakeLegacyTransaction(transferBytes('legacy'));
+
+    const signed = await adapter.signTransaction(transaction, createNetwork(rpc.url));
+
+    expect(wallet.requests[0]!.params.transaction).toBe(bs58.encode(transaction.serialize()));
+    expect(verifySenderSignature(decodeTransaction(signed.serialize()))).toBe(true);
+  });
+
+  describe('signMessage', () => {
+    it('asks the wallet to sign the UTF-8 bytes of the message on the given chain', async () => {
+      const signature = bs58.encode(new Uint8Array(64).fill(7));
+      const wallet = connect('walletconnect', 'transaction');
+      wallet.request.mockResolvedValueOnce({ signature });
+      const message = 'Sign in to AppKit ✓ ñ';
+
+      const result = await adapter.signMessage(
+        ADDRESSES.sender,
+        message,
+        '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp'
+      );
+
+      expect(result).toBe(signature);
+      const [{ method, params }, chainId] = wallet.request.mock.calls[0]!;
+      expect(method).toBe('solana_signMessage');
+      expect(params.pubkey).toBe(ADDRESSES.sender);
+      expect(Buffer.from(bs58.decode(params.message)).toString('utf8')).toBe(message);
+      expect(chainId).toBe(CAIP_NETWORK_ID);
     });
   });
 });

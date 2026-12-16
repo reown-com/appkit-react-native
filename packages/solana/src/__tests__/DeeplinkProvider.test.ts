@@ -263,6 +263,98 @@ describe('DeeplinkProvider', () => {
     });
   });
 
+  describe('signing requests', () => {
+    const TRANSACTION = bs58.encode(Uint8Array.from([1, 2, 3, 4]));
+    const requestParams = () => new URLSearchParams(lastOpenedUrl().split('?')[1]);
+
+    it.each([
+      ['solana_signTransaction', 'signTransaction', { transaction: 'signed-tx' }],
+      ['solana_signAndSendTransaction', 'signAndSendTransaction', { signature: 'tx-signature' }]
+    ])(
+      '%s opens the wallet with the session and transaction encrypted, and returns its decrypted reply',
+      async (method, path, reply) => {
+        await connect();
+
+        const pending = track(provider.request({ method, params: { transaction: TRANSACTION } }));
+        await flushPromises();
+
+        const url = lastOpenedUrl();
+        expect(url.split('?')[0]).toBe(`https://phantom.com/ul/v1/${path}`);
+        expect(requestParams().get('cluster')).toBe('mainnet-beta');
+        expect(requestParams().get('redirect_link')).toBe(APP_SCHEME);
+        expect(wallet.readRequestPayload(url)).toEqual({
+          session: 'session-1',
+          transaction: TRANSACTION
+        });
+
+        env.sendUrl(wallet.signReply(url, reply));
+        await flushPromises();
+
+        expect(pending.status).toBe('resolved');
+        expect(pending.value).toEqual(reply);
+      }
+    );
+
+    it('solana_signAllTransactions sends every transaction and returns the signed ones', async () => {
+      await connect();
+      const transactions = [TRANSACTION, bs58.encode(Uint8Array.from([5, 6]))];
+
+      const pending = track(
+        provider.request({ method: 'solana_signAllTransactions', params: { transactions } })
+      );
+      await flushPromises();
+
+      const url = lastOpenedUrl();
+      expect(url.split('?')[0]).toBe('https://phantom.com/ul/v1/signAllTransactions');
+      expect(wallet.readRequestPayload(url)).toEqual({ session: 'session-1', transactions });
+
+      env.sendUrl(wallet.signReply(url, { transactions: ['signed-1', 'signed-2'] }));
+      await flushPromises();
+      expect(pending.value).toEqual({ transactions: ['signed-1', 'signed-2'] });
+    });
+
+    it('sends requests on the cluster it connected to', async () => {
+      const pendingConnect = track(provider.connect({ cluster: 'devnet' }));
+      await flushPromises();
+      env.sendUrl(wallet.connectReply(lastOpenedUrl()));
+      await flushPromises();
+      expect(pendingConnect.status).toBe('resolved');
+
+      track(
+        provider.request({ method: 'solana_signTransaction', params: { transaction: TRANSACTION } })
+      );
+      await flushPromises();
+
+      expect(requestParams().get('cluster')).toBe('devnet');
+    });
+
+    it("rejects a reply it can't decrypt", async () => {
+      await connect();
+      const pending = track(
+        provider.request({ method: 'solana_signMessage', params: { message: 'hello' } })
+      );
+      await flushPromises();
+
+      // Encrypted by a different wallet key than the one of this session
+      const otherWallet = createFakeWallet({
+        appScheme: APP_SCHEME,
+        encryptionKeyFieldName: 'phantom_encryption_public_key'
+      });
+      env.sendUrl(otherWallet.signReply(lastOpenedUrl(), { signature: 'forged' }));
+      await flushPromises();
+
+      expect(pending.status).toBe('rejected');
+      expect(pending.error?.message).toMatch(/failed to decrypt/i);
+    });
+
+    it("doesn't open the wallet when not connected", async () => {
+      await expect(
+        provider.request({ method: 'solana_signTransaction', params: { transaction: TRANSACTION } })
+      ).rejects.toThrow(/not connected/i);
+      expect(env.openURL).not.toHaveBeenCalled();
+    });
+  });
+
   describe('disconnect', () => {
     it('clears the stored session after the wallet redirect, without emitting disconnect', async () => {
       await connect();
