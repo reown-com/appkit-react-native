@@ -1,126 +1,193 @@
+import { FakeConnector, FakeProvider } from '@shared-test-utils/adapterFakes';
 import { EVMAdapter } from '../EvmAdapter';
-import type { AppKitNetwork, CaipAddress } from '../../types';
+import type {
+  AppKitNetwork,
+  CaipAddress,
+  ChainNamespace,
+  Provider,
+  WalletConnector
+} from '../../types';
 
-const network: AppKitNetwork = {
-  id: 1,
-  name: 'Ethereum',
-  nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
-  rpcUrls: {
-    default: {
-      http: ['https://eth.merkle.io']
-    }
-  },
-  blockExplorers: {
-    default: {
-      name: 'Etherscan',
-      url: 'https://etherscan.io'
-    }
-  },
+const FROM = '0x1234567890123456789012345678901234567890';
+const RECEIVER = '0xAbCdEfabcdefabcdefabcdefabcdefabcdefABCD';
+const TOKEN = '0xdac17f958d2ee523a2206206994597c13d831ec7';
+const SPENDER = '0x5555555555555555555555555555555555555555';
+
+const polygon = {
+  id: 137,
+  name: 'Polygon',
+  nativeCurrency: { name: 'POL', symbol: 'POL', decimals: 18 },
+  rpcUrls: { default: { http: ['https://rpc.test'] } },
   chainNamespace: 'eip155',
-  caipNetworkId: 'eip155:1'
-};
+  caipNetworkId: 'eip155:137'
+} as AppKitNetwork;
 
-// Mock implementation for testing
-class MockEVMAdapter extends EVMAdapter {
-  private mockProvider: any;
-
+// The abstract parts every real EVM adapter (ethers, wagmi) adds; signing and sending are EVMAdapter's own
+class TestEvmAdapter extends EVMAdapter {
   constructor() {
     super({ supportedNamespace: 'eip155', adapterType: 'ethers' });
-    this.mockProvider = {
-      request: jest.fn(),
-      on: jest.fn(),
-      off: jest.fn()
-    };
   }
-
-  setMockProvider(provider: any) {
-    this.mockProvider = provider;
-  }
-
-  override getProvider() {
-    return this.mockProvider;
-  }
-
-  async disconnect(): Promise<void> {}
-  getSupportedNamespace() {
-    return 'eip155' as const;
+  async disconnect() {}
+  getSupportedNamespace(): ChainNamespace {
+    return 'eip155';
   }
   async getBalance() {
-    return { amount: '0', symbol: 'ETH' };
+    return { amount: '0', symbol: 'POL' };
   }
   getAccounts(): CaipAddress[] | undefined {
-    return ['eip155:1:0x1234567890123456789012345678901234567890'];
+    return this.connector?.getNamespaces()['eip155']?.accounts;
   }
   async switchNetwork() {}
 }
 
-describe('EVMAdapter', () => {
-  let adapter: MockEVMAdapter;
+// A session with an EVM and a Solana wallet, each behind its own provider (like Phantom).
+// The EVM provider is only handed out when the eip155 namespace is asked for.
+class MultiNamespaceConnector extends FakeConnector {
+  public solanaProvider = new FakeProvider();
 
-  beforeEach(() => {
-    adapter = new MockEVMAdapter();
+  override getProvider(namespace?: ChainNamespace): Provider {
+    return namespace === 'eip155' ? this.fakeProvider : this.solanaProvider;
+  }
+}
+
+const setup = () => {
+  const adapter = new TestEvmAdapter();
+  const connector = new MultiNamespaceConnector({
+    namespaces: {
+      eip155: {
+        accounts: [`eip155:137:${FROM}`],
+        chains: ['eip155:137'],
+        methods: [],
+        events: []
+      }
+    }
+  });
+  // FakeConnector is typed against the published entry point, this test against the source files
+  adapter.init({ connector: connector as unknown as WalletConnector });
+
+  return { adapter, connector, provider: connector.fakeProvider };
+};
+
+// Decodes eth_sendTransaction calldata into its 4-byte selector and 32-byte words
+const decodeCall = (data: string) => ({
+  selector: data.slice(0, 10),
+  words: data.slice(10).match(/.{64}/g)
+});
+const word = (hex: string) => hex.toLowerCase().replace(/^0x/, '').padStart(64, '0');
+
+describe('EVMAdapter.signMessage', () => {
+  it('asks the EVM wallet for personal_sign on the requested chain and returns its signature', async () => {
+    const { adapter, connector, provider } = setup();
+    provider.request.mockResolvedValueOnce('0xsigned');
+
+    await expect(adapter.signMessage(FROM, 'Sign in to AppKit', '137')).resolves.toBe('0xsigned');
+
+    expect(provider.request).toHaveBeenCalledWith(
+      { method: 'personal_sign', params: ['Sign in to AppKit', FROM] },
+      'eip155:137'
+    );
+    expect(connector.solanaProvider.request).not.toHaveBeenCalled();
   });
 
-  describe('writeContract', () => {
-    it('should encode transfer function correctly', async () => {
-      const mockProvider = {
-        request: jest.fn().mockResolvedValueOnce('0x1234567890abcdef') // eth_sendTransaction
-      };
-      adapter.setMockProvider(mockProvider);
+  it('rejects without asking any wallet when the adapter has no connection', async () => {
+    const { adapter, connector, provider } = setup();
+    adapter.removeConnector();
 
-      const result = await adapter.writeContract({
-        tokenAddress: '0x1234567890123456789012345678901234567890',
-        receiverAddress: '0xabcdefabcdefabcdefabcdefabcdefabcdefabcd',
-        tokenAmount: BigInt(1000000000000000000), // 1 token with 18 decimals
-        fromAddress: '0x1234567890123456789012345678901234567890',
-        method: 'transfer',
-        network
-      });
+    await expect(adapter.signMessage(FROM, 'hello', '137')).rejects.toThrow('No active connector');
 
-      expect(result).toBe('0x1234567890abcdef');
-      expect(mockProvider.request).toHaveBeenCalledWith(
-        {
-          method: 'eth_sendTransaction',
-          params: [
-            {
-              from: '0x1234567890123456789012345678901234567890',
-              to: '0x1234567890123456789012345678901234567890',
-              data: '0xa9059cbb000000000000000000000000abcdefabcdefabcdefabcdefabcdefabcdefabcd0000000000000000000000000000000000000000000000000de0b6b3a7640000',
-              value: '0x0',
-              type: '0x0'
-            }
-          ]
-        },
-        'eip155:1'
-      );
+    expect(provider.request).not.toHaveBeenCalled();
+    expect(connector.solanaProvider.request).not.toHaveBeenCalled();
+  });
+});
+
+describe('EVMAdapter.sendTransaction', () => {
+  it('sends the bigint value as hex wei on the transaction network', async () => {
+    const { adapter, provider } = setup();
+    provider.request.mockResolvedValueOnce('0xhash');
+
+    const hash = await adapter.sendTransaction({
+      address: FROM,
+      to: RECEIVER,
+      value: 1500000000000000000n as unknown as string,
+      data: '0x',
+      network: polygon
     });
 
-    it('should throw error for unsupported method', async () => {
-      await expect(
-        adapter.writeContract({
-          tokenAddress: '0x1234567890123456789012345678901234567890',
-          receiverAddress: '0xabcdefabcdefabcdefabcdefabcdefabcdefabcd',
-          tokenAmount: BigInt(1000000000000000000),
-          fromAddress: '0x1234567890123456789012345678901234567890',
-          method: 'unsupported' as any,
-          network
-        })
-      ).rejects.toThrow("method 'unsupported' is not supported");
+    expect(hash).toBe('0xhash');
+    expect(provider.request).toHaveBeenCalledWith(
+      {
+        method: 'eth_sendTransaction',
+        params: [{ from: FROM, to: RECEIVER, value: '0x14d1120d7b160000', data: '0x', type: '0x0' }]
+      },
+      'eip155:137'
+    );
+  });
+});
+
+describe('EVMAdapter.estimateGas', () => {
+  it('returns the wallet estimate as a bigint', async () => {
+    const { adapter, provider } = setup();
+    provider.request.mockResolvedValueOnce('0x5208');
+
+    await expect(adapter.estimateGas({ address: FROM, to: TOKEN, data: '0xabcd' })).resolves.toBe(
+      21000n
+    );
+    expect(provider.request).toHaveBeenCalledWith({
+      method: 'eth_estimateGas',
+      params: [{ from: FROM, to: TOKEN, data: '0xabcd', type: '0x0' }]
+    });
+  });
+});
+
+describe('EVMAdapter.writeContract', () => {
+  const send = (
+    adapter: TestEvmAdapter,
+    data: Partial<Parameters<EVMAdapter['writeContract']>[0]>
+  ) =>
+    adapter.writeContract({
+      tokenAddress: TOKEN,
+      receiverAddress: RECEIVER,
+      fromAddress: FROM,
+      tokenAmount: 1000000n, // 1 USDT, 6 decimals
+      method: 'transfer',
+      network: polygon,
+      ...data
     });
 
-    it('should throw error when provider is undefined', async () => {
-      adapter.setMockProvider(undefined);
+  const sentTransaction = (provider: FakeProvider) => {
+    const [[request, chain]] = provider.request.mock.calls;
 
-      await expect(
-        adapter.writeContract({
-          tokenAddress: '0x1234567890123456789012345678901234567890',
-          receiverAddress: '0xabcdefabcdefabcdefabcdefabcdefabcdefabcd',
-          tokenAmount: BigInt(1000000000000000000),
-          fromAddress: '0x1234567890123456789012345678901234567890',
-          method: 'transfer',
-          network
-        })
-      ).rejects.toThrow('provider is undefined');
+    return { tx: request.params[0], chain };
+  };
+
+  it('sends an ERC-20 transfer(receiver, amount) to the token contract', async () => {
+    const { adapter, provider } = setup();
+    provider.request.mockResolvedValueOnce('0xhash');
+
+    await expect(send(adapter, { method: 'transfer' })).resolves.toBe('0xhash');
+
+    const { tx, chain } = sentTransaction(provider);
+    expect(chain).toBe('eip155:137');
+    expect(tx).toMatchObject({ from: FROM, to: TOKEN, value: '0x0' });
+    expect(decodeCall(tx.data)).toEqual({
+      selector: '0xa9059cbb',
+      words: [word(RECEIVER), word('f4240')]
+    });
+  });
+
+  // BUG: transferFrom requires spenderAddress but never uses it: the owner both signs and is encoded as `from`. Fixed in a separate PR; then change it.failing to it.
+  it.failing('sends transferFrom(owner, receiver, amount) from the approved spender', async () => {
+    const { adapter, provider } = setup();
+    provider.request.mockResolvedValueOnce('0xhash');
+
+    await send(adapter, { method: 'transferFrom', spenderAddress: SPENDER });
+
+    const { tx } = sentTransaction(provider);
+    // The approved spender is msg.sender; fromAddress is the token owner whose allowance is spent
+    expect(tx).toMatchObject({ from: SPENDER, to: TOKEN });
+    expect(decodeCall(tx.data)).toEqual({
+      selector: '0x23b872dd',
+      words: [word(FROM), word(RECEIVER), word('f4240')]
     });
   });
 });
