@@ -247,8 +247,7 @@ describe('SwapController', () => {
       expect(SwapController.state.toTokenAmount).toBe('991.500000');
     });
 
-    // BUG: the quote amount is sent with BigNumber.toString(), so 1e21+ base units go out as '1e+21'. Fixed in a separate PR; then change it.failing to it.
-    it.failing('quotes amounts of 1e21 base units or more as plain digits', async () => {
+    it('quotes amounts of 1e21 base units or more as plain digits', async () => {
       setUpApi();
       await connectWallet();
       await openSwapEthToUsdc();
@@ -261,8 +260,7 @@ describe('SwapController', () => {
       );
     });
 
-    // BUG: an empty quote list leaves the previous quote's output amount on screen. Fixed in a separate PR; then change it.failing to it.
-    it.failing('clears the previous output amount when no quote is returned', async () => {
+    it('clears the previous output amount when no quote is returned', async () => {
       setUpApi();
       await connectWallet();
       await openSwapEthToUsdc();
@@ -459,24 +457,22 @@ describe('SwapController', () => {
       );
     });
 
-    it('keeps the swap and reports the error when the wallet rejects it', async () => {
+    it('keeps the swap and shows "Transaction cancelled" when the wallet rejects it', async () => {
       setUpApi();
       const wallet = await connectWallet();
       await openSwapEthToUsdc();
       RouterController.push('SwapPreview');
       const swap = await SwapController.getTransaction();
-      wallet.rejectWith = Object.assign(new Error('User rejected the request.'), {
-        shortMessage: 'User rejected the request.'
-      });
+      // Same shape a WalletConnect wallet sends back: a code and a message, no shortMessage
+      wallet.rejectWith = Object.assign(new Error('User rejected.'), { code: 5000 });
 
       const hash = await SwapController.sendTransactionForSwap(swap);
 
       expect(hash).toBeUndefined();
       expect(SwapController.state.loadingTransaction).toBe(false);
-      expect(SwapController.state.transactionError).toBe('User rejected the request.');
       expect(SnackController.state).toMatchObject({
         variant: 'error',
-        message: 'User rejected the request.'
+        message: 'Transaction cancelled'
       });
       // Still on the preview with the same swap, so the user can retry
       expect(RouterController.state.view).toBe('SwapPreview');
@@ -484,28 +480,62 @@ describe('SwapController', () => {
       expect(SwapController.state.swapTransaction).toEqual(swap);
     });
 
-    // BUG: switchTokens copies the formatted output ('1,983.000000') into the source amount, which parseUnits cannot read. Fixed in a separate PR; then change it.failing to it.
-    it.failing(
-      'builds the swap after switching tokens when the previous output was 1,000 or more',
-      async () => {
-        setUpApi({ usdcBalance: '5000' });
-        await connectWallet();
-        await openSwapEthToUsdc();
-        SwapController.switchTokens();
-        await settle();
-        RouterController.push('SwapPreview');
+    it('shows the wallet error, not "Transaction cancelled", when the swap fails for another reason', async () => {
+      setUpApi();
+      const wallet = await connectWallet();
+      await openSwapEthToUsdc();
+      RouterController.push('SwapPreview');
+      const swap = await SwapController.getTransaction();
+      wallet.rejectWith = Object.assign(new Error('insufficient funds for gas'), {
+        shortMessage: 'Insufficient funds for gas'
+      });
 
-        const swap = await SwapController.getTransaction();
+      await SwapController.sendTransactionForSwap(swap);
 
-        expect(SwapController.state.fetchError).toBe(false);
-        expect(swap).toBeDefined();
-        expect(requestsTo('POST', '/v1/convert/build-transaction').at(-1)?.body).toMatchObject({
-          from: USDC,
-          to: ETH,
-          amount: '1983000000'
-        });
-      }
-    );
+      expect(SwapController.state.transactionError).toBe('Insufficient funds for gas');
+      expect(SnackController.state).toMatchObject({
+        variant: 'error',
+        message: 'Insufficient funds for gas'
+      });
+    });
+
+    it('shows "Transaction cancelled" when the wallet rejects the approval', async () => {
+      const api = setUpApi();
+      api.setAllowance('0');
+      const wallet = await connectWallet();
+      await openSwapUsdcToEth('100');
+      RouterController.push('SwapPreview');
+      const approval = await SwapController.getTransaction();
+      wallet.rejectWith = Object.assign(new Error('User rejected.'), { code: 5000 });
+
+      await SwapController.sendTransactionForApproval(approval!);
+
+      expect(SwapController.state.loadingApprovalTransaction).toBe(false);
+      expect(SwapController.state.approvalTransaction).toEqual(approval);
+      expect(SnackController.state).toMatchObject({
+        variant: 'error',
+        message: 'Transaction cancelled'
+      });
+    });
+
+    it('builds the swap after switching tokens when the previous output was 1,000 or more', async () => {
+      setUpApi({ usdcBalance: '5000' });
+      await connectWallet();
+      await openSwapEthToUsdc();
+      SwapController.switchTokens();
+      await settle();
+      RouterController.push('SwapPreview');
+
+      const swap = await SwapController.getTransaction();
+
+      expect(SwapController.state.fetchError).toBe(false);
+      expect(swap).toBeDefined();
+      expect(requestsTo('POST', '/v1/convert/build-transaction').at(-1)?.body).toMatchObject({
+        from: USDC,
+        to: ETH,
+        amount: '1983000000'
+      });
+    });
 
     it('leaves the preview and flags the error when the allowance check fails', async () => {
       setUpApi();
@@ -547,8 +577,7 @@ describe('SwapController', () => {
     expect(state.networkPrice).toBe('0');
   });
 
-  // BUG: resetState reassigns initialState.tokensPriceMap, which valtio maps back to the same mutated proxy, so prices survive. Fixed in a separate PR; then change it.failing to it.
-  it.failing('resetState drops the cached token prices', async () => {
+  it('resetState drops the cached token prices', async () => {
     setUpApi();
     await connectWallet();
     await openSwapEthToUsdc();
