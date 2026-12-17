@@ -10,12 +10,12 @@ import {
   UiUtil,
   useCustomDimensions
 } from '@reown/appkit-ui-react-native';
-import { NumberUtil } from '@reown/appkit-common-react-native';
 import {
   ConnectionsController,
   RouterController,
   SendController
 } from '@reown/appkit-core-react-native';
+import { formatSendPreviewAmount } from '../../partials/w3m-send-input-token/utils';
 import { PreviewSendPill } from './components/preview-send-pill';
 import styles from './styles';
 import { PreviewSendDetails } from './components/preview-send-details';
@@ -39,7 +39,7 @@ export function WalletSendPreviewView() {
 
   const getTokenAmount = () => {
     const value = SendController.state.sendTokenAmount
-      ? NumberUtil.roundNumber(SendController.state.sendTokenAmount, 6, 5)
+      ? formatSendPreviewAmount(SendController.state.sendTokenAmount)
       : 'unknown';
 
     return `${value} ${SendController.state.token?.symbol}`;

@@ -11,7 +11,7 @@ import {
 import { NumberUtil, type Balance } from '@reown/appkit-common-react-native';
 import { SendController } from '@reown/appkit-core-react-native';
 
-import { getMaxAmount, getSendValue } from './utils';
+import { getMaxAmount, getSendValue, formatSendInputAmount } from './utils';
 import styles from './styles';
 
 export interface SendInputTokenProps {
@@ -33,7 +33,9 @@ export function SendInputToken({
 }: SendInputTokenProps) {
   const Theme = useTheme();
   const valueInputRef = useRef<ComponentRef<typeof TextInput>>(null);
-  const [inputValue, setInputValue] = useState<string | undefined>(sendTokenAmount?.toString());
+  const [inputValue, setInputValue] = useState<string | undefined>(
+    formatSendInputAmount(sendTokenAmount)
+  );
   const sendValue = getSendValue(token, sendTokenAmount);
   const maxAmount = getMaxAmount(token);
   const maxError = token && sendTokenAmount && sendTokenAmount > Number(token?.quantity?.numeric);

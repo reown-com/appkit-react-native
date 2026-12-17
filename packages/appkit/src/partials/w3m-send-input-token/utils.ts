@@ -19,3 +19,30 @@ export function getMaxAmount(token?: Balance) {
 
   return null;
 }
+
+/**
+ * Writes the amount as plain digits, so small amounts show as `0.0000001` instead of `1e-7`.
+ */
+export function formatSendInputAmount(sendTokenAmount?: number) {
+  if (sendTokenAmount === undefined) {
+    return undefined;
+  }
+
+  return NumberUtil.bigNumber(sendTokenAmount).toFixed();
+}
+
+/**
+ * Amount for the send preview: long amounts are rounded to 5 decimals, but an amount that
+ * would round to 0 is shown in full, and never in scientific notation.
+ */
+export function formatSendPreviewAmount(sendTokenAmount: number) {
+  const plain = NumberUtil.bigNumber(sendTokenAmount).toFixed();
+
+  if (plain.length < 6) {
+    return plain;
+  }
+
+  const rounded = NumberUtil.bigNumber(plain).toFixed(5);
+
+  return NumberUtil.bigNumber(rounded).isZero() ? plain : rounded;
+}

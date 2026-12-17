@@ -17,3 +17,6 @@ asked, because the amount reached `parseUnits` in exponent notation (`1e-7`). Th
 amount is now passed as plain decimal digits.
 A wallet rejection reported as "User rejected the request." or with error code 4001
 showed "Something went wrong"; it now shows "Transaction cancelled".
+
+Small send amounts now show as plain digits (`0.0000001 ETH`) on the Review send screen
+and in the Send input, instead of `1e-7`.
