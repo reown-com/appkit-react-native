@@ -6,6 +6,7 @@ import {
   CoreHelperUtil
 } from '../../index';
 import { StorageUtil } from '../../utils/StorageUtil';
+import { EventsController } from '../../controllers/EventsController';
 import type {
   OnRampCountry,
   OnRampQuote,
@@ -327,6 +328,152 @@ describe('OnRampController', () => {
         ConstantsUtil.ONRAMP_ERROR_TYPES.AMOUNT_TOO_LOW
       );
       expect(OnRampController.state.quotesLoading).toBe(false);
+    });
+
+    describe('when the amount changes while a request is in flight', () => {
+      const latestQuote: OnRampQuote = { ...mockQuote, sourceAmount: 5, customerScore: 20 };
+
+      const setupQuoteParams = async () => {
+        // setSelectedCountry clears the quotes when it settles, so wait for it
+        await OnRampController.setSelectedCountry(mockCountry);
+        OnRampController.setSelectedPaymentMethod(mockPaymentMethod);
+        OnRampController.setPaymentCurrency(mockFiatCurrency);
+        OnRampController.setPurchaseCurrency(mockCryptoCurrency);
+        OnRampController.state.loading = false;
+      };
+
+      const expectNoBuyFail = () => {
+        expect(EventsController.sendEvent).not.toHaveBeenCalledWith(
+          expect.objectContaining({ event: 'BUY_FAIL' })
+        );
+      };
+
+      it('ignores a canceled request whose error is not named AbortError (expo/fetch on Android)', async () => {
+        await setupQuoteParams();
+
+        // expo/fetch rejects a canceled request with a plain `Error`
+        // ("fetch failed: Fetch request has been canceled"), not an `AbortError`.
+        (BlockchainApiController.getOnRampQuotes as jest.Mock)
+          .mockImplementationOnce(
+            (_body: unknown, signal: AbortSignal) =>
+              new Promise((_resolve, reject) => {
+                signal.addEventListener('abort', () =>
+                  reject(new Error('fetch failed: Fetch request has been canceled'))
+                );
+              })
+          )
+          .mockResolvedValueOnce([latestQuote]);
+
+        OnRampController.setPaymentAmount(12);
+        const firstRequest = OnRampController.getQuotes();
+
+        OnRampController.setPaymentAmount(5);
+        const latestRequest = OnRampController.getQuotes();
+
+        await Promise.all([firstRequest, latestRequest]);
+
+        expect(OnRampController.state.error).toBeUndefined();
+        expect(OnRampController.state.quotes).toEqual([latestQuote]);
+        expect(OnRampController.state.selectedQuote).toEqual(latestQuote);
+        expect(OnRampController.state.quotesLoading).toBe(false);
+        expectNoBuyFail();
+      });
+
+      it('ignores a canceled request that rejects after the latest request resolved', async () => {
+        await setupQuoteParams();
+
+        let rejectFirst: (error: unknown) => void = () => {};
+        (BlockchainApiController.getOnRampQuotes as jest.Mock)
+          .mockImplementationOnce(
+            () =>
+              new Promise((_resolve, reject) => {
+                rejectFirst = reject;
+              })
+          )
+          .mockResolvedValueOnce([latestQuote]);
+
+        OnRampController.setPaymentAmount(12);
+        const firstRequest = OnRampController.getQuotes();
+
+        OnRampController.setPaymentAmount(5);
+        await OnRampController.getQuotes();
+
+        rejectFirst({
+          message: 'Fetch request has been canceled',
+          code: 'ERR_FETCH_REQUEST_CANCELED'
+        });
+        await firstRequest;
+
+        expect(OnRampController.state.error).toBeUndefined();
+        expect(OnRampController.state.quotes).toEqual([latestQuote]);
+        expect(OnRampController.state.selectedQuote).toEqual(latestQuote);
+        expectNoBuyFail();
+      });
+
+      it('does not let a stale response overwrite the quotes of the latest request', async () => {
+        await setupQuoteParams();
+
+        let resolveFirst: (quotes: OnRampQuote[]) => void = () => {};
+        (BlockchainApiController.getOnRampQuotes as jest.Mock)
+          .mockImplementationOnce(
+            () =>
+              new Promise(resolve => {
+                resolveFirst = resolve;
+              })
+          )
+          .mockResolvedValueOnce([latestQuote]);
+
+        OnRampController.setPaymentAmount(12);
+        const firstRequest = OnRampController.getQuotes();
+
+        OnRampController.setPaymentAmount(5);
+        await OnRampController.getQuotes();
+
+        // The canceled request still resolves (e.g. the response arrived before the cancel)
+        resolveFirst([mockQuote]);
+        await firstRequest;
+
+        expect(OnRampController.state.quotes).toEqual([latestQuote]);
+        expect(OnRampController.state.selectedQuote).toEqual(latestQuote);
+        expect(OnRampController.state.error).toBeUndefined();
+      });
+
+      it('still reports a real error from the latest request', async () => {
+        await setupQuoteParams();
+
+        (BlockchainApiController.getOnRampQuotes as jest.Mock)
+          .mockImplementationOnce(
+            (_body: unknown, signal: AbortSignal) =>
+              new Promise((_resolve, reject) => {
+                signal.addEventListener('abort', () =>
+                  reject(new Error('fetch failed: Fetch request has been canceled'))
+                );
+              })
+          )
+          .mockRejectedValueOnce({
+            message: 'Amount too low',
+            code: ConstantsUtil.ONRAMP_ERROR_TYPES.AMOUNT_TOO_LOW
+          });
+
+        OnRampController.setPaymentAmount(12);
+        const firstRequest = OnRampController.getQuotes();
+
+        OnRampController.setPaymentAmount(1);
+        const latestRequest = OnRampController.getQuotes();
+
+        await Promise.all([firstRequest, latestRequest]);
+
+        expect(OnRampController.state.error?.type).toBe(
+          ConstantsUtil.ONRAMP_ERROR_TYPES.AMOUNT_TOO_LOW
+        );
+        expect(OnRampController.state.quotes).toEqual([]);
+        expect(OnRampController.state.quotesLoading).toBe(false);
+        const buyFailEvents = (EventsController.sendEvent as jest.Mock).mock.calls.filter(
+          ([event]) => event.event === 'BUY_FAIL'
+        );
+        expect(buyFailEvents).toHaveLength(1);
+        expect(buyFailEvents[0][0].properties.message).toBe('Amount too low');
+      });
     });
   });
 
