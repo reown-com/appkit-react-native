@@ -11,11 +11,13 @@ function getKeys(root: ReturnType<typeof render>) {
   return root.UNSAFE_getAllByType('Pressable' as any);
 }
 
-function flatten(style: any): Record<string, unknown> {
+type FlatStyle = Record<string, unknown> & { opacity?: number };
+
+function flatten(style: any): FlatStyle {
   return (Array.isArray(style) ? style : [style])
     .flat(Infinity)
     .filter(Boolean)
-    .reduce((acc: Record<string, unknown>, s: object) => ({ ...acc, ...s }), {});
+    .reduce((acc: FlatStyle, s: object) => ({ ...acc, ...s }), {});
 }
 
 describe('NumericKeyboard', () => {
