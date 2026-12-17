@@ -22,4 +22,4 @@ Small send amounts now show as plain digits (`0.0000001 ETH`) on the Review send
 and in the Send input, instead of `1e-7`.
 
 An amount smaller than the token's smallest unit (for example, less than 1 wei) now shows an
-error instead of asking the wallet to send 0.
+"Amount is too small to send" error instead of asking the wallet to send 0.

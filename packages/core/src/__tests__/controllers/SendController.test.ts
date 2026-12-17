@@ -182,7 +182,7 @@ describe('SendController.sendToken', () => {
     expect(wallet.walletRequests).toEqual([]);
     expect(SnackController.state).toMatchObject({
       variant: 'error',
-      message: 'Something went wrong'
+      message: 'Amount is too small to send'
     });
     expect(RouterController.state.view).toBe('WalletSend');
   });

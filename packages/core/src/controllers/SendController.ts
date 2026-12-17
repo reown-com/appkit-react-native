@@ -17,6 +17,9 @@ import { ConstantsUtil as CoreConstantsUtil } from '../utils/ConstantsUtil';
 import { LogController } from './LogController';
 
 // -- Types --------------------------------------------- //
+// Shown as is: the amount is below the token's smallest unit, so there is nothing to send
+const AMOUNT_TOO_SMALL_MESSAGE = 'Amount is too small to send';
+
 export interface TxParams {
   receiverAddress: string;
   sendTokenAmount: number;
@@ -135,6 +138,8 @@ export const SendController = {
 
       if (ErrorUtil.isUserRejectedRequestError(error) || error?.message?.includes('canceled')) {
         SnackController.showError('Transaction cancelled');
+      } else if (error?.message === AMOUNT_TOO_SMALL_MESSAGE) {
+        SnackController.showError(AMOUNT_TOO_SMALL_MESSAGE);
       } else {
         SnackController.showError('Something went wrong');
       }
@@ -181,7 +186,7 @@ export const SendController = {
     );
     // An amount below the token's smallest unit parses to 0: don't ask the wallet to send nothing
     if (!value) {
-      throw new Error('Amount is too small to send');
+      throw new Error(AMOUNT_TOO_SMALL_MESSAGE);
     }
     const data = '0x';
 
@@ -203,7 +208,7 @@ export const SendController = {
     );
     // An amount below the token's smallest unit parses to 0: don't ask the wallet to send nothing
     if (!amount) {
-      throw new Error('Amount is too small to send');
+      throw new Error(AMOUNT_TOO_SMALL_MESSAGE);
     }
 
     if (
