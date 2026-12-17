@@ -27,14 +27,14 @@ jest.mock('../../partials/w3m-connecting-header', () => ({ ConnectingHeader: () 
 jest.mock(
   '@reown/appkit-ui-react-native',
   () => {
-    const { TouchableOpacity, Text: MockText } = require('react-native');
+    const { Pressable, Text: MockText } = require('react-native');
     const Passthrough = ({ children }: any) => children ?? null;
 
     return {
       Button: ({ children, onPress }: any) => (
-        <TouchableOpacity onPress={onPress}>
+        <Pressable onPress={onPress}>
           <MockText>{children}</MockText>
-        </TouchableOpacity>
+        </Pressable>
       ),
       Text: ({ children }: any) => <MockText>{children}</MockText>,
       FlexView: Passthrough,

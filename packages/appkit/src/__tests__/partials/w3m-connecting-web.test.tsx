@@ -18,14 +18,14 @@ jest.mock('valtio', () => ({
 jest.mock(
   '@reown/appkit-ui-react-native',
   () => {
-    const { TouchableOpacity, Text } = require('react-native');
+    const { Pressable, Text } = require('react-native');
     const Passthrough = ({ children }: any) => children ?? null;
 
     return {
       Button: ({ children, onPress }: any) => (
-        <TouchableOpacity onPress={onPress}>
+        <Pressable onPress={onPress}>
           <Text>{children}</Text>
-        </TouchableOpacity>
+        </Pressable>
       ),
       FlexView: Passthrough,
       LoadingThumbnail: Passthrough,

@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import { TouchableOpacity, StyleSheet } from 'react-native';
+import { Pressable, StyleSheet } from 'react-native';
 import { Text } from '../../components/wui-text';
 import { FlexView } from '../../layout/wui-flex';
 import { useTheme } from '../../hooks/useTheme';
@@ -31,7 +31,11 @@ function NumericKeyboardComponent({ onKeyPress }: NumericKeyboardProps) {
           style={styles.row}
         >
           {row.map(key => (
-            <TouchableOpacity key={key} style={styles.key} onPress={() => handlePress(key)}>
+            <Pressable
+              key={key}
+              style={({ pressed }) => [styles.key, pressed && styles.keyPressed]}
+              onPress={() => handlePress(key)}
+            >
               {key === 'erase' ? (
                 <Text testID="key-erase" style={[styles.keyText, { color: Theme['fg-100'] }]}>
                   ←
@@ -41,7 +45,7 @@ function NumericKeyboardComponent({ onKeyPress }: NumericKeyboardProps) {
                   {key}
                 </Text>
               )}
-            </TouchableOpacity>
+            </Pressable>
           ))}
         </FlexView>
       ))}
@@ -60,6 +64,10 @@ const styles = StyleSheet.create({
     height: 50,
     justifyContent: 'center',
     alignItems: 'center'
+  },
+  keyPressed: {
+    // Matches the default activeOpacity of TouchableOpacity
+    opacity: 0.2
   },
   keyText: {
     fontSize: 26
