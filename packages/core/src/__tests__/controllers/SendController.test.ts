@@ -170,6 +170,23 @@ describe('SendController.sendToken', () => {
     });
   });
 
+  it.each([
+    { kind: 'an ERC-20 amount below the token decimals', token: USDC_BALANCE, amount: 0.0000001 },
+    { kind: 'a native amount below 1 wei', token: ETH_BALANCE, amount: 1e-19 }
+  ])('doesn’t ask the wallet to send 0 for $kind', async ({ token, amount }) => {
+    const wallet = await connectEvmWallet();
+    fillSendForm(token, amount, RECEIVER);
+
+    await SendController.sendToken();
+
+    expect(wallet.walletRequests).toEqual([]);
+    expect(SnackController.state).toMatchObject({
+      variant: 'error',
+      message: 'Something went wrong'
+    });
+    expect(RouterController.state.view).toBe('WalletSend');
+  });
+
   it('sends an ERC-20 token as a transfer call to the token contract, in the token’s decimals', async () => {
     const wallet = await connectEvmWallet();
     fillSendForm(USDC_BALANCE, 12.5, RECEIVER);

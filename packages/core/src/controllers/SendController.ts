@@ -179,6 +179,10 @@ export const SendController = {
       NumberUtil.bigNumber(params.sendTokenAmount).toFixed(),
       Number(params.decimals)
     );
+    // An amount below the token's smallest unit parses to 0: don't ask the wallet to send nothing
+    if (!value) {
+      throw new Error('Amount is too small to send');
+    }
     const data = '0x';
 
     await ConnectionsController.sendTransaction({
@@ -197,6 +201,10 @@ export const SendController = {
       NumberUtil.bigNumber(params.sendTokenAmount).toFixed(),
       Number(params.decimals)
     );
+    // An amount below the token's smallest unit parses to 0: don't ask the wallet to send nothing
+    if (!amount) {
+      throw new Error('Amount is too small to send');
+    }
 
     if (
       ConnectionsController.state.activeAddress &&
