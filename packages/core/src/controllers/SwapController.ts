@@ -1,6 +1,7 @@
 import { subscribeKey as subKey } from 'valtio/utils';
 import { proxy, subscribe as sub } from 'valtio';
 import {
+  ErrorUtil,
   NumberUtil,
   type CaipAddress,
   type CaipNetworkId,
@@ -43,6 +44,14 @@ class TransactionError extends Error {
     this.name = 'TransactionError';
     this.shortMessage = shortMessage;
   }
+}
+
+function getTransactionErrorMessage(error: TransactionError) {
+  if (ErrorUtil.isUserRejectedRequestError(error)) {
+    return 'Transaction cancelled';
+  }
+
+  return error?.shortMessage ?? 'Transaction error';
 }
 
 export interface SwapControllerState {
@@ -700,7 +709,7 @@ export const SwapController = {
       const error = err as TransactionError;
       state.transactionError = error?.shortMessage as unknown as string;
 
-      SnackController.showError(error?.shortMessage ?? 'Transaction error');
+      SnackController.showError(getTransactionErrorMessage(error));
     } finally {
       state.loadingApprovalTransaction = false;
     }
@@ -769,7 +778,7 @@ export const SwapController = {
       });
       state.transactionError = error?.shortMessage;
       state.loadingTransaction = false;
-      SnackController.showError(error?.shortMessage ?? 'Transaction error');
+      SnackController.showError(getTransactionErrorMessage(error));
       EventsController.sendEvent({
         type: 'track',
         event: 'SWAP_ERROR',

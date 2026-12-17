@@ -19,3 +19,5 @@ fix(core): swap amount and quote fixes
 - When no quote is returned, the previous output amount and price details are cleared, so
   a stale quote can't be reviewed or swapped.
 - `resetState` now clears the cached token prices.
+- Rejecting a swap or its approval in the wallet now shows "Transaction cancelled", the same
+  message as Send, instead of "Transaction error".

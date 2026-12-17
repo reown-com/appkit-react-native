@@ -457,29 +457,65 @@ describe('SwapController', () => {
       );
     });
 
-    it('keeps the swap and reports the error when the wallet rejects it', async () => {
+    it('keeps the swap and shows "Transaction cancelled" when the wallet rejects it', async () => {
       setUpApi();
       const wallet = await connectWallet();
       await openSwapEthToUsdc();
       RouterController.push('SwapPreview');
       const swap = await SwapController.getTransaction();
-      wallet.rejectWith = Object.assign(new Error('User rejected the request.'), {
-        shortMessage: 'User rejected the request.'
-      });
+      // Same shape a WalletConnect wallet sends back: a code and a message, no shortMessage
+      wallet.rejectWith = Object.assign(new Error('User rejected.'), { code: 5000 });
 
       const hash = await SwapController.sendTransactionForSwap(swap);
 
       expect(hash).toBeUndefined();
       expect(SwapController.state.loadingTransaction).toBe(false);
-      expect(SwapController.state.transactionError).toBe('User rejected the request.');
       expect(SnackController.state).toMatchObject({
         variant: 'error',
-        message: 'User rejected the request.'
+        message: 'Transaction cancelled'
       });
       // Still on the preview with the same swap, so the user can retry
       expect(RouterController.state.view).toBe('SwapPreview');
       expect(SwapController.state.sourceToken?.address).toBe(ETH);
       expect(SwapController.state.swapTransaction).toEqual(swap);
+    });
+
+    it('shows the wallet error, not "Transaction cancelled", when the swap fails for another reason', async () => {
+      setUpApi();
+      const wallet = await connectWallet();
+      await openSwapEthToUsdc();
+      RouterController.push('SwapPreview');
+      const swap = await SwapController.getTransaction();
+      wallet.rejectWith = Object.assign(new Error('insufficient funds for gas'), {
+        shortMessage: 'Insufficient funds for gas'
+      });
+
+      await SwapController.sendTransactionForSwap(swap);
+
+      expect(SwapController.state.transactionError).toBe('Insufficient funds for gas');
+      expect(SnackController.state).toMatchObject({
+        variant: 'error',
+        message: 'Insufficient funds for gas'
+      });
+    });
+
+    it('shows "Transaction cancelled" when the wallet rejects the approval', async () => {
+      const api = setUpApi();
+      api.setAllowance('0');
+      const wallet = await connectWallet();
+      await openSwapUsdcToEth('100');
+      RouterController.push('SwapPreview');
+      const approval = await SwapController.getTransaction();
+      wallet.rejectWith = Object.assign(new Error('User rejected.'), { code: 5000 });
+
+      await SwapController.sendTransactionForApproval(approval!);
+
+      expect(SwapController.state.loadingApprovalTransaction).toBe(false);
+      expect(SwapController.state.approvalTransaction).toEqual(approval);
+      expect(SnackController.state).toMatchObject({
+        variant: 'error',
+        message: 'Transaction cancelled'
+      });
     });
 
     it('builds the swap after switching tokens when the previous output was 1,000 or more', async () => {
