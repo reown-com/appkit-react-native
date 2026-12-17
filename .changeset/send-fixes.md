@@ -19,7 +19,8 @@ A wallet rejection reported as "User rejected the request." or with error code 4
 showed "Something went wrong"; it now shows "Transaction cancelled".
 
 Small send amounts now show as plain digits (`0.0000001 ETH`) on the Review send screen
-and in the Send input, instead of `1e-7`.
+and in the Send input, instead of `1e-7`. Long amounts shrink to fit the Review send pill instead
+of pushing it off screen.
 
 An amount smaller than the token's smallest unit (for example, less than 1 wei) now shows an
 "Amount is too small to send" error instead of asking the wallet to send 0.
