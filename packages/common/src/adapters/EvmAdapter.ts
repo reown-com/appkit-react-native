@@ -238,10 +238,15 @@ export abstract class EVMAdapter extends BlockchainAdapter {
 
       return txHash as `0x${string}` | null;
     } catch (error) {
-      if (error instanceof Error) {
-        throw new Error(`EVMAdapter:writeContract - ${error.message}`);
-      }
-      throw new Error('EVMAdapter:writeContract - unknown error occurred');
+      // Wallets reject with an Error or, over WalletConnect, a plain { code, message } object.
+      // Keep both, so callers can still tell a user rejection apart from other failures.
+      const { code, message } = (error ?? {}) as { code?: unknown; message?: unknown };
+      const reason = typeof message === 'string' ? message : 'unknown error occurred';
+
+      throw Object.assign(new Error(`EVMAdapter:writeContract - ${reason}`), {
+        code,
+        cause: error
+      });
     }
   }
 }

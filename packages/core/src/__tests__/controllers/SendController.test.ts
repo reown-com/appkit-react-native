@@ -275,6 +275,26 @@ describe('SendController.sendToken', () => {
     }
   );
 
+  // WalletConnect wallets reject with a plain { code, message } object, not an Error
+  it.each([
+    { kind: 'native token', token: ETH_BALANCE },
+    { kind: 'ERC-20 token', token: USDC_BALANCE }
+  ])(
+    'shows "Transaction cancelled" when a WalletConnect wallet rejects a $kind send',
+    async ({ token }) => {
+      const wallet = await connectEvmWallet();
+      wallet.rejectWith = { code: 5000, message: 'User rejected.' };
+      fillSendForm(token, 0.5, RECEIVER);
+
+      await SendController.sendToken();
+
+      expect(SnackController.state).toMatchObject({
+        variant: 'error',
+        message: 'Transaction cancelled'
+      });
+    }
+  );
+
   it('shows "Transaction cancelled" for the EIP-1193 "User rejected the request." error', async () => {
     const wallet = await connectEvmWallet();
     wallet.rejectWith = new Error('User rejected the request.');

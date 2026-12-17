@@ -24,3 +24,6 @@ of pushing it off screen.
 
 An amount smaller than the token's smallest unit (for example, less than 1 wei) now shows an
 "Amount is too small to send" error instead of asking the wallet to send 0.
+
+Rejecting an ERC-20 send in a WalletConnect wallet now shows "Transaction cancelled": `EVMAdapter.writeContract`
+keeps the wallet's error code and message instead of throwing "unknown error occurred".
