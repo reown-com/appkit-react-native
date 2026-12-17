@@ -33,20 +33,20 @@ jest.mock('../../connectors/WalletConnectConnector', () => ({
 jest.mock(
   '@reown/appkit-ui-react-native',
   () => {
-    const { TouchableOpacity, Text: MockText } = require('react-native');
+    const { Pressable: RNPressable, Text: MockText } = require('react-native');
     const Passthrough = ({ children }: any) => children ?? null;
     // Passes onPress through, so `fireEvent.press` returns what the view's handler returns
     const Pressable = ({ children, onPress, testID }: any) => (
-      <TouchableOpacity onPress={onPress} testID={testID}>
+      <RNPressable onPress={onPress} testID={testID}>
         {children}
-      </TouchableOpacity>
+      </RNPressable>
     );
 
     return {
       Button: ({ children, onPress }: any) => (
-        <TouchableOpacity onPress={onPress}>
+        <RNPressable onPress={onPress}>
           <MockText>{children}</MockText>
-        </TouchableOpacity>
+        </RNPressable>
       ),
       Text: ({ children }: any) => <MockText>{children}</MockText>,
       FlexView: Passthrough,
