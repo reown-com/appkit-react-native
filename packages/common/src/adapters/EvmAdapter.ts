@@ -7,10 +7,12 @@ export interface WriteContractData {
   tokenAddress: `0x${string}`;
   receiverAddress: `0x${string}`;
   tokenAmount: bigint;
+  /** The connected account that signs. For `transferFrom`, the owner whose approved tokens are moved */
   fromAddress: `0x${string}`;
   method: 'transfer' | 'transferFrom' | 'approve';
   abi?: any; // Optional ABI for future extensibility
-  spenderAddress?: `0x${string}`; // Required for transferFrom and approve
+  /** Required for `transferFrom` (the connected account that was approved, and signs) and `approve` */
+  spenderAddress?: `0x${string}`;
   network: AppKitNetwork;
 }
 
@@ -217,9 +219,12 @@ export abstract class EVMAdapter extends BlockchainAdapter {
         throw new Error(`EVMAdapter:writeContract - method '${method}' is not supported`);
     }
 
+    // In transferFrom the approved spender sends the transaction and fromAddress is the token owner
+    const senderAddress = method === 'transferFrom' ? spenderAddress : fromAddress;
+
     // Create transaction parameters
     const txParams = {
-      from: fromAddress,
+      from: senderAddress,
       to: tokenAddress,
       data: encodedData,
       value: '0x0', // No ETH value for token operations

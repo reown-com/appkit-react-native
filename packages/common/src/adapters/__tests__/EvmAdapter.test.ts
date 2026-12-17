@@ -175,8 +175,7 @@ describe('EVMAdapter.writeContract', () => {
     });
   });
 
-  // BUG: transferFrom requires spenderAddress but never uses it: the owner both signs and is encoded as `from`. Fixed in a separate PR; then change it.failing to it.
-  it.failing('sends transferFrom(owner, receiver, amount) from the approved spender', async () => {
+  it('sends transferFrom(owner, receiver, amount) from the approved spender', async () => {
     const { adapter, provider } = setup();
     provider.request.mockResolvedValueOnce('0xhash');
 
@@ -188,6 +187,20 @@ describe('EVMAdapter.writeContract', () => {
     expect(decodeCall(tx.data)).toEqual({
       selector: '0x23b872dd',
       words: [word(FROM), word(RECEIVER), word('f4240')]
+    });
+  });
+
+  it('sends approve(spender, amount) from the token owner', async () => {
+    const { adapter, provider } = setup();
+    provider.request.mockResolvedValueOnce('0xhash');
+
+    await send(adapter, { method: 'approve', spenderAddress: SPENDER });
+
+    const { tx } = sentTransaction(provider);
+    expect(tx).toMatchObject({ from: FROM, to: TOKEN });
+    expect(decodeCall(tx.data)).toEqual({
+      selector: '0x095ea7b3',
+      words: [word(SPENDER), word('f4240')]
     });
   });
 });
