@@ -460,6 +460,11 @@ export const OnRampController = {
 
       const response = await BlockchainApiController.getOnRampQuotes(body, currentSignal);
 
+      if (currentSignal.aborted) {
+        // A newer request replaced this one, don't overwrite its state with a stale response
+        return;
+      }
+
       if (!response || !response.length) {
         throw new BlockchainOnRampError(OnRampErrorType.NO_VALID_QUOTES, 'No valid quotes');
       }
@@ -511,11 +516,14 @@ export const OnRampController = {
         sp => sp.serviceProvider === state.selectedQuote?.serviceProvider
       );
     } catch (error: any) {
-      LogController.sendError(error, 'OnRampController.ts', 'getQuotes');
-      if (error.name === 'AbortError') {
+      // Check the signal instead of the error name: some fetch implementations (like expo/fetch
+      // on Android) reject a canceled request with a plain Error instead of an AbortError
+      if (currentSignal.aborted || error?.name === 'AbortError') {
         // Do nothing, another request was made
         return;
       }
+
+      LogController.sendError(error, 'OnRampController.ts', 'getQuotes');
 
       EventsController.sendEvent({
         type: 'track',
