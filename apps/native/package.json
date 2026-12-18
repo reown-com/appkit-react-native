@@ -19,7 +19,7 @@
     "build:web": "expo export -p web"
   },
   "devDependencies": {
-    "@babel/core": "^7.29.7",
+    "@babel/core": "^7.29.6",
     "@bitcoinerlab/secp256k1": "1.2.0",
     "@expo/metro-runtime": "~58.0.19",
     "@playwright/test": "1.55.1",
