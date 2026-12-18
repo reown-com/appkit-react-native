@@ -299,7 +299,13 @@ export class AppKit {
       );
       const connectorType = connection?.adapter?.connector?.type;
 
-      await ConnectionsController.disconnect(activeNamespace as ChainNamespace, isInternal);
+      // The local state is cleared even if the wallet couldn't be reached, so finish the cleanup and report the error after
+      let walletError: { error: unknown } | undefined;
+      try {
+        await ConnectionsController.disconnect(activeNamespace as ChainNamespace, isInternal);
+      } catch (error) {
+        walletError = { error };
+      }
 
       if (connectorType) {
         await StorageUtil.removeConnectedConnectors(connectorType);
@@ -323,6 +329,10 @@ export class AppKit {
 
       if (SIWXUtil.getSIWX()?.signOutOnDisconnect) {
         await SIWXUtil.clearSessions();
+      }
+
+      if (walletError) {
+        throw walletError.error;
       }
 
       EventsController.sendEvent({

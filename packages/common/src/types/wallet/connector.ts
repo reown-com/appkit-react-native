@@ -71,10 +71,14 @@ export abstract class WalletConnector extends EventEmitter {
   }
 
   public async disconnect() {
-    await this.provider?.disconnect();
-    this.namespaces = undefined;
-    this.wallet = undefined;
-    this.properties = undefined;
+    try {
+      await this.provider?.disconnect();
+    } finally {
+      // Clear the session locally even if the wallet couldn't be reached
+      this.namespaces = undefined;
+      this.wallet = undefined;
+      this.properties = undefined;
+    }
   }
 
   abstract connect(opts: ConnectOptions): Promise<Namespaces | undefined>;
