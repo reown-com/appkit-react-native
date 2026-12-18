@@ -19,3 +19,5 @@ those listeners on the provider. Because the WalletConnect provider is reused fo
 of the app, every connection added another set, and a single wallet event was handled once
 per past connection. Removing the connector now also removes its provider listeners, and a
 connector removed while wagmi is still setting it up or connecting it no longer adds them.
+Such a connector is also no longer reported as connected by wagmi (`useAccount`) after the
+user disconnects.

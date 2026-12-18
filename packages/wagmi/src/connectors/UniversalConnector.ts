@@ -93,8 +93,9 @@ export function UniversalConnector(appKitProvidedConnector: WalletConnector) {
           await this.switchChain?.({ chainId });
           currentChainId = chainId;
         }
+        // Throw so wagmi doesn't mark the removed connector as connected
         if (removed) {
-          return { accounts: accountAddresses, chainId: currentChainId };
+          throw new Error('Connector was removed while connecting');
         }
         if (!accountsChanged) {
           accountsChanged = this.onAccountsChanged.bind(this);

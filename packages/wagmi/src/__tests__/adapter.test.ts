@@ -1,7 +1,7 @@
 import { EventEmitter } from 'events';
 import type { AppKitNetwork, WalletConnector } from '@reown/appkit-common-react-native';
 import { mainnet, polygon } from 'viem/chains';
-import { disconnect as disconnectWagmi } from '@wagmi/core';
+import { disconnect as disconnectWagmi, getAccount } from '@wagmi/core';
 import { SwitchChainError, UserRejectedRequestError } from 'viem';
 import { WagmiAdapter } from '../adapter';
 
@@ -186,7 +186,7 @@ describe('WagmiAdapter', () => {
     }
   });
 
-  it('does not add provider listeners after the connector is removed mid-connection', async () => {
+  it('leaves wagmi disconnected, without provider listeners, when the connector is removed mid-connection', async () => {
     const wallet = createWalletConnector(ADDRESS_1);
 
     // wagmi sets up and connects the connector asynchronously; remove it before that finishes
@@ -197,6 +197,9 @@ describe('WagmiAdapter', () => {
     ['accountsChanged', 'chainChanged', 'disconnect', 'session_delete'].forEach(event =>
       expect(wallet.provider.listenerCount(event)).toBe(0)
     );
+    // The dapp's useAccount must not show the removed connector as connected
+    expect(getAccount(adapter.wagmiConfig).status).toBe('disconnected');
+    expect(adapter.wagmiConfig.state.connections.size).toBe(0);
   });
 
   it('disconnects the wallet and wagmi when disconnecting from the app', async () => {

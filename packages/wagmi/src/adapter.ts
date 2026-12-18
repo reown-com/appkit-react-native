@@ -195,6 +195,9 @@ export class WagmiAdapter extends EVMAdapter {
         // The AppKit connection stays as it is (like AppKit web, which ignores a failed wagmi
         // reconnect after the WalletConnect session is approved); wagmi just isn't connected
         connectWagmi(this.wagmiConfig, { connector: connectorInstance }).catch(error => {
+          // Already removed (e.g. disconnected while connecting): not a failure, nothing to clean up
+          if (this.wagmiConfigConnector !== connectorInstance) return;
+
           console.warn(
             `WagmiAdapter: failed to connect wagmi to the AppKit connector: ${
               (error as Error)?.message ?? error
