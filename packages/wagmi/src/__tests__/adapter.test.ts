@@ -1,7 +1,7 @@
 import { EventEmitter } from 'events';
 import type { AppKitNetwork, WalletConnector } from '@reown/appkit-common-react-native';
 import { mainnet, polygon } from 'viem/chains';
-import { disconnect as disconnectWagmi } from '@wagmi/core';
+import { disconnect as disconnectWagmi, getAccount } from '@wagmi/core';
 import { SwitchChainError, UserRejectedRequestError } from 'viem';
 import { WagmiAdapter } from '../adapter';
 
@@ -168,6 +168,38 @@ describe('WagmiAdapter', () => {
       await disconnectFromWallet(wallet.provider);
       expect(adapter.wagmiConfig.connectors).toHaveLength(0);
     }
+  });
+
+  it('does not pile up provider listeners when the same provider is connected again', async () => {
+    // The WalletConnect provider lives as long as the app, so every connection reuses it
+    const wallet = createWalletConnector(ADDRESS_1);
+    const events = ['accountsChanged', 'chainChanged', 'disconnect', 'session_delete'];
+
+    for (let i = 0; i < 3; i++) {
+      await initLikeAppKit(adapter, wallet.connector);
+      events.forEach(event => expect(wallet.provider.listenerCount(event)).toBe(1));
+
+      adapter.removeAllListeners();
+      adapter.removeConnector();
+      await flush();
+      events.forEach(event => expect(wallet.provider.listenerCount(event)).toBe(0));
+    }
+  });
+
+  it('leaves wagmi disconnected, without provider listeners, when the connector is removed mid-connection', async () => {
+    const wallet = createWalletConnector(ADDRESS_1);
+
+    // wagmi sets up and connects the connector asynchronously; remove it before that finishes
+    adapter.init({ connector: wallet.connector });
+    adapter.removeConnector();
+    await flush();
+
+    ['accountsChanged', 'chainChanged', 'disconnect', 'session_delete'].forEach(event =>
+      expect(wallet.provider.listenerCount(event)).toBe(0)
+    );
+    // The dapp's useAccount must not show the removed connector as connected
+    expect(getAccount(adapter.wagmiConfig).status).toBe('disconnected');
+    expect(adapter.wagmiConfig.state.connections.size).toBe(0);
   });
 
   it('disconnects the wallet and wagmi when disconnecting from the app', async () => {

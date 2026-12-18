@@ -21,6 +21,9 @@ type UniversalConnector = Connector & {
 
 type Properties = {
   onSessionDelete(data: { topic: string }): void;
+  // Detaches the listeners this connector added to the provider. Called when the adapter removes
+  // the connector from wagmi: the provider outlives it, so they would pile up on every connection
+  removeProviderListeners(): void;
 };
 
 export function UniversalConnector(appKitProvidedConnector: WalletConnector) {
@@ -30,6 +33,8 @@ export function UniversalConnector(appKitProvidedConnector: WalletConnector) {
   let chainChanged: UniversalConnector['onChainChanged'] | undefined;
   let sessionDelete: UniversalConnector['onSessionDelete'] | undefined;
   let disconnect: UniversalConnector['onDisconnect'] | undefined;
+  // Set once the connector is removed, so a setup() or connect() still in flight doesn't add listeners
+  let removed = false;
 
   function cleanupEventListeners(_provider?: Provider | null) {
     if (accountsChanged) {
@@ -58,7 +63,7 @@ export function UniversalConnector(appKitProvidedConnector: WalletConnector) {
 
     async setup() {
       const _provider = await this.getProvider().catch(() => null);
-      if (!_provider) {
+      if (!_provider || removed) {
         return;
       }
       if (!sessionDelete) {
@@ -87,6 +92,10 @@ export function UniversalConnector(appKitProvidedConnector: WalletConnector) {
         if (chainId && currentChainId !== chainId) {
           await this.switchChain?.({ chainId });
           currentChainId = chainId;
+        }
+        // Throw so wagmi doesn't mark the removed connector as connected
+        if (removed) {
+          throw new Error('Connector was removed while connecting');
         }
         if (!accountsChanged) {
           accountsChanged = this.onAccountsChanged.bind(this);
@@ -262,6 +271,11 @@ export function UniversalConnector(appKitProvidedConnector: WalletConnector) {
 
     onSessionDelete() {
       this.onDisconnect();
+    },
+
+    removeProviderListeners() {
+      removed = true;
+      cleanupEventListeners(provider ?? appKitProvidedConnector.getProvider('eip155'));
     }
   }));
 }

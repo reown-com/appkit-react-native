@@ -23,6 +23,9 @@ import { getTransport } from './utils/helpers';
 import { formatUnits, type Hex } from 'viem';
 import { UniversalConnector } from './connectors/UniversalConnector';
 
+// wagmi types connectors it sets up as plain `Connector`, without UniversalConnector's own methods
+type UniversalConnectorInstance = Connector & { removeProviderListeners?: () => void };
+
 type ConfigParams = Partial<CreateConfigParameters> & {
   networks: readonly [Chain, ...Chain[]];
   projectId: string;
@@ -192,6 +195,9 @@ export class WagmiAdapter extends EVMAdapter {
         // The AppKit connection stays as it is (like AppKit web, which ignores a failed wagmi
         // reconnect after the WalletConnect session is approved); wagmi just isn't connected
         connectWagmi(this.wagmiConfig, { connector: connectorInstance }).catch(error => {
+          // Already removed (e.g. disconnected while connecting): not a failure, nothing to clean up
+          if (this.wagmiConfigConnector !== connectorInstance) return;
+
           console.warn(
             `WagmiAdapter: failed to connect wagmi to the AppKit connector: ${
               (error as Error)?.message ?? error
@@ -214,6 +220,8 @@ export class WagmiAdapter extends EVMAdapter {
     }
 
     connectorInstance.emitter.off('connect', this.wagmiConfig._internal.events.connect);
+    // The provider is shared and outlives this connector, so drop the listeners it added to it
+    (connectorInstance as UniversalConnectorInstance).removeProviderListeners?.();
     this.wagmiConfig._internal.connectors.setState(prev =>
       prev.filter(c => c.uid !== connectorInstance.uid)
     );
