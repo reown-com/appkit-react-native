@@ -354,7 +354,8 @@ export const ApiController = {
         page: '1',
         platform: this.platform(),
         entries: String(defaultEntries),
-        search,
+        // FetchUtil drops empty params, so a whitespace-only search sends no filter
+        search: search?.trim(),
         include: includeWalletIds?.join(','),
         exclude: excludeWalletIds?.join(','),
         chains: chains.join(',')

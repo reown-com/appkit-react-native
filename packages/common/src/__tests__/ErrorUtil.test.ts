@@ -12,11 +12,14 @@ describe('ErrorUtil.isUserRejectedRequestError', () => {
     ).toBe(true);
   });
 
-  // BUG: WalletConnect's USER_REJECTED code 5000 is not checked, only 4001 and 5002. Fixed in a separate PR; then change it.failing to it.
-  it.failing(
-    'should detect a WalletConnect user rejection by its 5000 code, whatever the message',
-    () => {
-      expect(ErrorUtil.isUserRejectedRequestError({ code: 5000, message: 'Denied' })).toBe(true);
+  it('should detect a WalletConnect user rejection by its 5000 code, whatever the message', () => {
+    expect(ErrorUtil.isUserRejectedRequestError({ code: 5000, message: 'Denied' })).toBe(true);
+  });
+
+  it.each([5001, 5003])(
+    'should detect the WalletConnect user rejection code %s, whatever the message',
+    code => {
+      expect(ErrorUtil.isUserRejectedRequestError({ code, message: 'Denied' })).toBe(true);
     }
   );
 
