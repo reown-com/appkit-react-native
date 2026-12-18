@@ -43,9 +43,6 @@
   "dependencies": {
     "@noble/hashes": "1.8.0",
     "@reown/appkit-common-react-native": "2.0.6",
-    "@solana-program/compute-budget": "0.20.0",
-    "@solana-program/system": "0.16.0",
-    "@solana-program/token": "0.18.0",
     "@solana/kit": "8.6.0",
     "bs58": "6.0.0",
     "events": "3.3.0",

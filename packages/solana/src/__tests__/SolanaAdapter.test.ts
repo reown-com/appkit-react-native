@@ -9,7 +9,6 @@ import {
   address as kitAddress,
   appendTransactionMessageInstructions,
   compileTransaction,
-  createNoopSigner,
   createTransactionMessage,
   getTransactionDecoder,
   getTransactionEncoder,
@@ -18,11 +17,11 @@ import {
   setTransactionMessageLifetimeUsingBlockhash,
   type Blockhash
 } from '@solana/kit';
-import { getTransferSolInstruction } from '@solana-program/system';
 import type { AppKitNetwork } from '@reown/appkit-common-react-native';
 import { SolanaAdapter } from '../adapter';
 import { toBytes } from '../utils/bytes';
 import { findProgramAddress } from '../utils/findAssociatedTokenAddress';
+import { getTransferSolInstruction } from '../utils/instructions';
 import {
   ADDRESSES,
   BLOCKHASH,
@@ -542,7 +541,7 @@ describe('SolanaAdapter', () => {
           appendTransactionMessageInstructions(
             [
               getTransferSolInstruction({
-                source: createNoopSigner(kitAddress(ADDRESSES.sender)),
+                source: kitAddress(ADDRESSES.sender),
                 destination: kitAddress(ADDRESSES.recipient),
                 amount: 1_000n
               })

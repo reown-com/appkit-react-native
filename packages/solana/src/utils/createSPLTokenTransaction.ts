@@ -2,7 +2,6 @@ import {
   address,
   appendTransactionMessageInstructions,
   compileTransaction,
-  createNoopSigner,
   createTransactionMessage,
   fetchEncodedAccount,
   fetchEncodedAccounts,
@@ -13,23 +12,17 @@ import {
   type Instruction,
   type Transaction
 } from '@solana/kit';
-import {
-  getSetComputeUnitLimitInstruction,
-  getSetComputeUnitPriceInstruction
-} from '@solana-program/compute-budget';
-import {
-  TOKEN_PROGRAM_ADDRESS,
-  getCreateAssociatedTokenInstruction,
-  getTransferCheckedInstruction
-} from '@solana-program/token';
 import type { SPLTokenTransactionArgs } from '../types';
 import { findAssociatedTokenAddress } from './findAssociatedTokenAddress';
 import {
   TOKEN_2022_PROGRAM_ADDRESS,
-  TokenAccountNotFoundError,
-  readMintDecimals,
-  readTokenAccountAmount
-} from './splToken';
+  TOKEN_PROGRAM_ADDRESS,
+  getCreateAssociatedTokenInstruction,
+  getSetComputeUnitLimitInstruction,
+  getSetComputeUnitPriceInstruction,
+  getTransferCheckedInstruction
+} from './instructions';
+import { TokenAccountNotFoundError, readMintDecimals, readTokenAccountAmount } from './splToken';
 
 const SPL_COMPUTE_BUDGET_CONSTANTS = {
   UNIT_PRICE_MICRO_LAMPORTS: 1000000,
@@ -115,7 +108,6 @@ export async function createSPLTokenTransaction({
       }
     }
 
-    const signer = createNoopSigner(from);
     const instructions: Instruction[] = [];
 
     if (shouldCreateATA) {
@@ -127,7 +119,7 @@ export async function createSPLTokenTransaction({
           units: SPL_COMPUTE_BUDGET_CONSTANTS.UNIT_LIMIT_WITH_ATA_CREATION
         }),
         getCreateAssociatedTokenInstruction({
-          payer: signer,
+          payer: from,
           ata: toTokenAccount,
           owner: to,
           mint,
@@ -137,17 +129,15 @@ export async function createSPLTokenTransaction({
     }
 
     instructions.push(
-      getTransferCheckedInstruction(
-        {
-          source: fromTokenAccount,
-          mint,
-          destination: toTokenAccount,
-          authority: signer,
-          amount: tokenAmount,
-          decimals
-        },
-        { programAddress: programId }
-      )
+      getTransferCheckedInstruction({
+        source: fromTokenAccount,
+        mint,
+        destination: toTokenAccount,
+        authority: from,
+        amount: tokenAmount,
+        decimals,
+        tokenProgram: programId
+      })
     );
 
     const { value: latestBlockhash } = await rpc.getLatestBlockhash(COMMITMENT).send();
