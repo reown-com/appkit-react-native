@@ -58,7 +58,7 @@
     "react-native-toast-message": "2.2.1",
     "react-native-web": "^0.21.4",
     "typescript": "~6.0.3",
-    "uuid": "^11.1.0"
+    "uuid": "^14.0.0"
   },
   "resolutions": {
     "@walletconnect/universal-provider": "2.26.2"
