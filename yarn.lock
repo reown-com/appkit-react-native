@@ -5119,9 +5119,6 @@ __metadata:
   dependencies:
     "@noble/hashes": 1.8.0
     "@reown/appkit-common-react-native": 2.0.6
-    "@solana-program/compute-budget": 0.20.0
-    "@solana-program/system": 0.16.0
-    "@solana-program/token": 0.18.0
     "@solana/kit": 8.6.0
     bs58: 6.0.0
     events: 3.3.0
@@ -5496,32 +5493,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@solana-program/compute-budget@npm:0.20.0":
-  version: 0.20.0
-  resolution: "@solana-program/compute-budget@npm:0.20.0"
-  peerDependencies:
-    "@solana/kit": ^8.5.0
-  checksum: 3933fd60d7401641d6dcdf6b50a175b1e6c59a759522d2400526cd2e00b39e8d4d0bc4b30545854462c1986810ecd23f834cabb706a178970eb4bdc5173d79c4
-  languageName: node
-  linkType: hard
-
-"@solana-program/system@npm:0.16.0, @solana-program/system@npm:^0.16.0":
+"@solana-program/system@npm:0.16.0":
   version: 0.16.0
   resolution: "@solana-program/system@npm:0.16.0"
   peerDependencies:
     "@solana/kit": ^8.5.0
   checksum: 7adda6587a9db561bbd072fbcae5f0bfafccd99101c790e401c9bb324d6113dcef67807b37759f5f8dd9482cd226d0d89ccc2dd9054daad3563b1acbffaab2e8
-  languageName: node
-  linkType: hard
-
-"@solana-program/token@npm:0.18.0":
-  version: 0.18.0
-  resolution: "@solana-program/token@npm:0.18.0"
-  dependencies:
-    "@solana-program/system": ^0.16.0
-  peerDependencies:
-    "@solana/kit": ^8.5.0
-  checksum: feb9419aa0064226336f31a3c4f9bdc485f195df7516723fd2c653a0fd54995cd52bff19ff6e06de38268d813eb4ab743c554b6300d3557a5207b2e0a2e72c82
   languageName: node
   linkType: hard
 

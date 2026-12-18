@@ -2,7 +2,7 @@
  * @jest-environment node
  */
 import { address, type Address, type MaybeEncodedAccount } from '@solana/kit';
-import { TOKEN_PROGRAM_ADDRESS, getTransferCheckedInstruction } from '@solana-program/token';
+import { TOKEN_PROGRAM_ADDRESS, getTransferCheckedInstruction } from '../utils/instructions';
 import {
   TOKEN_2022_PROGRAM_ADDRESS,
   TokenAccountNotFoundError,
@@ -94,8 +94,9 @@ describe('splToken', () => {
       destination: ACCOUNT,
       authority: ACCOUNT,
       amount,
-      decimals: 6
+      decimals: 6,
+      tokenProgram: TOKEN_PROGRAM_ADDRESS
     });
-    expect(Array.from(toBytes(instruction.data).slice(1, 9))).toEqual(Array.from(u64(amount)));
+    expect(Array.from(toBytes(instruction.data!).slice(1, 9))).toEqual(Array.from(u64(amount)));
   });
 });

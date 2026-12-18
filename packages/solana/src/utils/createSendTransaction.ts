@@ -2,14 +2,13 @@ import {
   address,
   appendTransactionMessageInstructions,
   compileTransaction,
-  createNoopSigner,
   createTransactionMessage,
   pipe,
   setTransactionMessageFeePayer,
   setTransactionMessageLifetimeUsingBlockhash,
   type Transaction
 } from '@solana/kit';
-import { getTransferSolInstruction } from '@solana-program/system';
+import { getTransferSolInstruction } from './instructions';
 import type { SolanaRpc } from '../types';
 
 const LAMPORTS_PER_SOL = 1_000_000_000;
@@ -42,8 +41,8 @@ export async function createSendTransaction({
       appendTransactionMessageInstructions(
         [
           getTransferSolInstruction({
-            // The wallet signs; a no-op signer only marks the sender as a signer account
-            source: createNoopSigner(from),
+            // The wallet signs; the instruction only marks the sender as a signer account
+            source: from,
             destination: address(toAddress),
             amount: lamports
           })

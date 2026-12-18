@@ -1,20 +1,22 @@
-import { address, type Address, type MaybeEncodedAccount } from '@solana/kit';
-import { getMintDecoder, getTokenDecoder } from '@solana-program/token';
+import { getU64Decoder, type Address, type MaybeEncodedAccount } from '@solana/kit';
 
 /**
  * Account checks the SDK needs to send a token transfer. They follow @solana/spl-token 0.4's
  * `unpackMint` / `unpackAccount`, so a transfer is rejected in the same cases as before.
  */
 
-// Token-2022 shares the Token program's instructions and base account layouts, so the Token client
-// builds and decodes both; only the program address changes.
-export const TOKEN_2022_PROGRAM_ADDRESS = address('TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb');
+// Token-2022 shares the Token program's base account layouts, so the same offsets read both
+export { TOKEN_2022_PROGRAM_ADDRESS } from './instructions';
 
 const MINT_SIZE = 82;
 const ACCOUNT_SIZE = 165;
 const MULTISIG_SIZE = 355;
 const ACCOUNT_TYPE_MINT = 1;
 const ACCOUNT_TYPE_ACCOUNT = 2;
+// Mint: mint authority option (4) + mint authority (32) + supply (8), then decimals (1)
+const MINT_DECIMALS_OFFSET = 44;
+// Token account: mint (32) + owner (32), then amount (u64)
+const ACCOUNT_AMOUNT_OFFSET = 64;
 
 export class TokenAccountNotFoundError extends Error {
   override name = 'TokenAccountNotFoundError';
@@ -66,11 +68,11 @@ function getTokenProgramAccountData(
 export function readMintDecimals(account: MaybeEncodedAccount, programId: Address): number {
   const data = getTokenProgramAccountData(account, programId, MINT_SIZE, ACCOUNT_TYPE_MINT);
 
-  return getMintDecoder().decode(data).decimals;
+  return data[MINT_DECIMALS_OFFSET]!;
 }
 
 export function readTokenAccountAmount(account: MaybeEncodedAccount, programId: Address): bigint {
   const data = getTokenProgramAccountData(account, programId, ACCOUNT_SIZE, ACCOUNT_TYPE_ACCOUNT);
 
-  return getTokenDecoder().decode(data).amount;
+  return getU64Decoder().decode(data, ACCOUNT_AMOUNT_OFFSET);
 }

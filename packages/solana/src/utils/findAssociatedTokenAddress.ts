@@ -1,7 +1,7 @@
 import { sha256 } from '@noble/hashes/sha2';
 import { getAddressDecoder, getAddressEncoder, isOffCurveAddress, type Address } from '@solana/kit';
-import { ASSOCIATED_TOKEN_PROGRAM_ADDRESS } from '@solana-program/token';
 import { toBytes } from './bytes';
+import { ASSOCIATED_TOKEN_PROGRAM_ADDRESS } from './instructions';
 
 // ASCII bytes of "ProgramDerivedAddress", appended to the seeds before hashing
 const PDA_MARKER = Uint8Array.from('ProgramDerivedAddress', char => char.charCodeAt(0));
