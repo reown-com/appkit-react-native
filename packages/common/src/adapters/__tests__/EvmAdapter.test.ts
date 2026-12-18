@@ -160,6 +160,28 @@ describe('EVMAdapter.writeContract', () => {
     return { tx: request.params[0], chain };
   };
 
+  it.each([
+    {
+      kind: 'a plain { code, message } object (WalletConnect)',
+      error: { code: 5000, message: 'User rejected.' }
+    },
+    {
+      kind: 'an Error with a code (EIP-1193)',
+      error: Object.assign(new Error('User rejected the request.'), { code: 4001 })
+    }
+  ])(
+    'keeps the wallet error code and message when the wallet rejects with $kind',
+    async ({ error }) => {
+      const { adapter, provider } = setup();
+      provider.request.mockRejectedValueOnce(error);
+
+      await expect(send(adapter, { method: 'transfer' })).rejects.toMatchObject({
+        code: error.code,
+        message: expect.stringContaining(error.message)
+      });
+    }
+  );
+
   it('sends an ERC-20 transfer(receiver, amount) to the token contract', async () => {
     const { adapter, provider } = setup();
     provider.request.mockResolvedValueOnce('0xhash');

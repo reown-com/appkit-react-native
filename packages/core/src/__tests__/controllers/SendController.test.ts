@@ -158,8 +158,7 @@ describe('SendController.sendToken', () => {
     });
   });
 
-  // BUG: the amount reaches parseUnits via Number.toString(), so 0.0000001 becomes '1e-7' and BigInt throws. Fixed in a separate PR; then change it.failing to it.
-  it.failing('sends a tiny native amount that JavaScript prints in exponent notation', async () => {
+  it('sends a tiny native amount that JavaScript prints in exponent notation', async () => {
     const wallet = await connectEvmWallet();
     fillSendForm(ETH_BALANCE, 0.0000001, RECEIVER);
 
@@ -169,6 +168,23 @@ describe('SendController.sendToken', () => {
       to: RECEIVER,
       value: '0x174876e800' // 0.0000001 ETH = 100,000,000,000 wei
     });
+  });
+
+  it.each([
+    { kind: 'an ERC-20 amount below the token decimals', token: USDC_BALANCE, amount: 0.0000001 },
+    { kind: 'a native amount below 1 wei', token: ETH_BALANCE, amount: 1e-19 }
+  ])('doesn’t ask the wallet to send 0 for $kind', async ({ token, amount }) => {
+    const wallet = await connectEvmWallet();
+    fillSendForm(token, amount, RECEIVER);
+
+    await SendController.sendToken();
+
+    expect(wallet.walletRequests).toEqual([]);
+    expect(SnackController.state).toMatchObject({
+      variant: 'error',
+      message: 'Amount is too small to send'
+    });
+    expect(RouterController.state.view).toBe('WalletSend');
   });
 
   it('sends an ERC-20 token as a transfer call to the token contract, in the token’s decimals', async () => {
@@ -259,13 +275,16 @@ describe('SendController.sendToken', () => {
     }
   );
 
-  // BUG: the rejection check is case-sensitive, so viem's "User rejected the request." is not seen as a cancel. Fixed in a separate PR; then change it.failing to it.
-  it.failing(
-    'shows "Transaction cancelled" for the EIP-1193 "User rejected the request." error',
-    async () => {
+  // WalletConnect wallets reject with a plain { code, message } object, not an Error
+  it.each([
+    { kind: 'native token', token: ETH_BALANCE },
+    { kind: 'ERC-20 token', token: USDC_BALANCE }
+  ])(
+    'shows "Transaction cancelled" when a WalletConnect wallet rejects a $kind send',
+    async ({ token }) => {
       const wallet = await connectEvmWallet();
-      wallet.rejectWith = new Error('User rejected the request.');
-      fillSendForm(ETH_BALANCE, 0.5, RECEIVER);
+      wallet.rejectWith = { code: 5000, message: 'User rejected.' };
+      fillSendForm(token, 0.5, RECEIVER);
 
       await SendController.sendToken();
 
@@ -275,4 +294,17 @@ describe('SendController.sendToken', () => {
       });
     }
   );
+
+  it('shows "Transaction cancelled" for the EIP-1193 "User rejected the request." error', async () => {
+    const wallet = await connectEvmWallet();
+    wallet.rejectWith = new Error('User rejected the request.');
+    fillSendForm(ETH_BALANCE, 0.5, RECEIVER);
+
+    await SendController.sendToken();
+
+    expect(SnackController.state).toMatchObject({
+      variant: 'error',
+      message: 'Transaction cancelled'
+    });
+  });
 });

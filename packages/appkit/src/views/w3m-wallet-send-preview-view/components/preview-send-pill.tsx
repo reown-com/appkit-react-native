@@ -1,4 +1,4 @@
-import { BorderRadius, FlexView, Text, useTheme } from '@reown/appkit-ui-react-native';
+import { BorderRadius, FlexView, Spacing, Text, useTheme } from '@reown/appkit-ui-react-native';
 import { StyleSheet } from 'react-native';
 
 export interface PreviewSendPillProps {
@@ -20,7 +20,14 @@ export function PreviewSendPill({ text, children }: PreviewSendPillProps) {
         { backgroundColor: Theme['gray-glass-002'], borderColor: Theme['gray-glass-010'] }
       ]}
     >
-      <Text variant="large-500" color="fg-100">
+      {/* Long amounts (e.g. 0.0000000000000000001) shrink to fit instead of pushing the pill off screen */}
+      <Text
+        variant="large-500"
+        color="fg-100"
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        style={styles.text}
+      >
         {text}
       </Text>
       {children}
@@ -31,6 +38,11 @@ export function PreviewSendPill({ text, children }: PreviewSendPillProps) {
 const styles = StyleSheet.create({
   pill: {
     borderRadius: BorderRadius.full,
-    borderWidth: StyleSheet.hairlineWidth
+    borderWidth: StyleSheet.hairlineWidth,
+    flexShrink: 1,
+    marginLeft: Spacing.s
+  },
+  text: {
+    flexShrink: 1
   }
 });
