@@ -1,6 +1,6 @@
 {
   "name": "@reown/appkit-solana-react-native",
-  "version": "2.0.6",
+  "version": "2.1.0",
   "main": "lib/commonjs/index.js",
   "types": "lib/typescript/index.d.ts",
   "module": "lib/module/index.js",
@@ -42,7 +42,7 @@
   },
   "dependencies": {
     "@noble/hashes": "1.8.0",
-    "@reown/appkit-common-react-native": "2.0.6",
+    "@reown/appkit-common-react-native": "2.1.0",
     "@solana/kit": "8.6.0",
     "bs58": "6.0.0",
     "events": "3.3.0",
