@@ -1,5 +1,14 @@
 # @reown/appkit-react-native-cli
 
+## 1.3.3
+
+### Patch Changes
+
+- [#627](https://github.com/reown-com/appkit-react-native/pull/627) [`49eef41`](https://github.com/reown-com/appkit-react-native/commit/49eef41b85d382d344e8aa1bc09dcccdb5c841ac) Thanks [@ignaciosantise](https://github.com/ignaciosantise)! - chore: drop the `chalk` dependency
+
+  The CLI colors its tip text with an ANSI escape code instead of `chalk`, so it has no
+  runtime dependencies.
+
 ## 1.3.2
 
 ### Patch Changes

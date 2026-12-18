@@ -1,5 +1,268 @@
 # @reown/appkit-bitcoin-react-native
 
+## 2.1.0
+
+### Minor Changes
+
+- [#625](https://github.com/reown-com/appkit-react-native/pull/625) [`2bd2124`](https://github.com/reown-com/appkit-react-native/commit/2bd21249f2f44c4dcebfce52d180ae09443789da) Thanks [@ignaciosantise](https://github.com/ignaciosantise)! - chore(solana): replace `@solana/web3.js` 1.x with `@solana/kit`. This removes its Node-oriented dependencies (`jayson`, `rpc-websockets`, `node-fetch`) and the security alerts that came with them. `SolanaAdapter.signTransaction` keeps accepting `Transaction` and `VersionedTransaction` from `@solana/web3.js`, and now also takes a `@solana/kit` transaction or wire-format bytes, returning the same kind it was given. `@solana/web3.js` is no longer installed with the Solana adapter: if your app imports it, add it to your own dependencies.
+
+### Patch Changes
+
+- [#625](https://github.com/reown-com/appkit-react-native/pull/625) [`2bd2124`](https://github.com/reown-com/appkit-react-native/commit/2bd21249f2f44c4dcebfce52d180ae09443789da) Thanks [@ignaciosantise](https://github.com/ignaciosantise)! - fix(common): stop adapter provider listeners from piling up on reconnect
+
+  `BlockchainAdapter` subscribed to the provider with `this.handler.bind(this)` and
+  tried to unsubscribe with a second `.bind(this)`, which creates a different
+  function, so `provider.off` never removed anything. Because the WalletConnect
+  provider is reused for the life of the app, every connect added another set of
+  `chainChanged` / `accountsChanged` / `disconnect` listeners, and a single wallet
+  event was handled once per past connection. The adapter now keeps stable handler
+  references, drops its previous subscription before subscribing again, and removes
+  its listeners on disconnect and in `removeConnector()`.
+  Disconnecting from the app now also calls `removeConnector()` on every adapter that
+  shared the connector, so their listeners leave the provider right away instead of
+  at the next connect.
+
+- [#625](https://github.com/reown-com/appkit-react-native/pull/625) [`2bd2124`](https://github.com/reown-com/appkit-react-native/commit/2bd21249f2f44c4dcebfce52d180ae09443789da) Thanks [@ignaciosantise](https://github.com/ignaciosantise)! - Fixed wallet events running more than once after connecting a second wallet without disconnecting first
+
+- [#625](https://github.com/reown-com/appkit-react-native/pull/625) [`2bd2124`](https://github.com/reown-com/appkit-react-native/commit/2bd21249f2f44c4dcebfce52d180ae09443789da) Thanks [@ignaciosantise](https://github.com/ignaciosantise)! - fix: `connect()` now resolves only after the connection is set up (adapters bound, connection stored, SIWX sessions checked), and rejects if it can't be set up, for example when no adapter matches the namespaces the wallet approved. On failure the wallet session is closed and the connector isn't saved, so it isn't restored on the next app start. Balance and identity are still fetched in the background, and their errors are logged instead of becoming unhandled rejections.
+
+- [#625](https://github.com/reown-com/appkit-react-native/pull/625) [`2bd2124`](https://github.com/reown-com/appkit-react-native/commit/2bd21249f2f44c4dcebfce52d180ae09443789da) Thanks [@ignaciosantise](https://github.com/ignaciosantise)! - fix: make connecting during AppKit startup reliable. `connect()` now waits for the initial setup and the WalletConnect connector initialization instead of failing with "Provider not initialized", a failed initialization is retried on the next connect instead of breaking connections until the app restarts, the AppKit buttons no longer stay loading when initialization fails, and stored sessions are restored after the SIWX and default network options are set. Also stops leaking a `display_uri` listener on every failed connection attempt, avoids a duplicate connection attempt on each QR refresh, and shows an error in the social login view when the connection can't start.
+
+- [#625](https://github.com/reown-com/appkit-react-native/pull/625) [`2bd2124`](https://github.com/reown-com/appkit-react-native/commit/2bd21249f2f44c4dcebfce52d180ae09443789da) Thanks [@ignaciosantise](https://github.com/ignaciosantise)! - fix(core): keep stored connections consistent and match accounts to the exact network
+
+  - Saving and removing connected connectors at the same time no longer drops one of the
+    changes, so every connection is restored on the next app start.
+  - Stored connectors, recent wallets and the active namespace with an unexpected value
+    are ignored instead of blocking later writes.
+  - A failed write when adding a recent wallet is logged instead of becoming an unhandled
+    promise rejection.
+  - Accounts are matched to the exact network: `eip155:1` no longer picks accounts or smart
+    accounts from `eip155:137` or `eip155:10`, and networks the wallet isn't connected to
+    are no longer listed as available.
+  - `ConnectionsController.state.isConnected` is true only when the active namespace has a
+    connection, so it matches `activeAddress` and `connection`.
+  - `ConnectionsController.fetchBalance` returns without fetching when there is no active
+    connection or address instead of rejecting.
+
+- [#641](https://github.com/reown-com/appkit-react-native/pull/641) [`bb7943c`](https://github.com/reown-com/appkit-react-native/commit/bb7943cce2cd381be89ab2ac094115c35c70735e) Thanks [@ignaciosantise](https://github.com/ignaciosantise)! - fix(core): disconnect locally even when the wallet can't be reached
+
+  If the wallet's disconnect failed (for example, the WalletConnect relay was unreachable),
+  the app stayed connected: the connection was kept with nothing listening to it, and the
+  stored connector, views and SIWX sessions were not cleared. Disconnecting now always
+  clears the connector session, the connection, the stored active namespace and connector,
+  and resets the views, then reports `DISCONNECT_ERROR` instead of `DISCONNECT_SUCCESS`.
+
+- [#625](https://github.com/reown-com/appkit-react-native/pull/625) [`2bd2124`](https://github.com/reown-com/appkit-react-native/commit/2bd21249f2f44c4dcebfce52d180ae09443789da) Thanks [@ignaciosantise](https://github.com/ignaciosantise)! - fix(core): call event subscribers once per event
+
+  `EventsController.sendEvent` wrote `timestamp` and `data` separately, and subscribers
+  run on every write, so the `useAppKitEvents` callback ran twice per event and first saw
+  the previous event. `useAppKitEventSubscription` could also run twice when the same
+  event was sent twice in a row. Wallet impressions queued with `trackWalletImpression`
+  also triggered `useAppKitEvents`. Subscribers are now called once per sent event,
+  with the new data and timestamp.
+
+- [#645](https://github.com/reown-com/appkit-react-native/pull/645) [`3a296b4`](https://github.com/reown-com/appkit-react-native/commit/3a296b4ed5245fd93581f160b6e3b6b55a71e553) Thanks [@ignaciosantise](https://github.com/ignaciosantise)! - fix(common): send `transferFrom` from the approved spender
+
+  `EVMAdapter.writeContract` with `method: 'transferFrom'` now sends the transaction from
+  `spenderAddress` (the connected account that was approved) and moves the tokens out of
+  `fromAddress` (the owner). Before, the owner was used for both, so the call could not work.
+  `transfer` and `approve` are unchanged.
+
+- [#625](https://github.com/reown-com/appkit-react-native/pull/625) [`2bd2124`](https://github.com/reown-com/appkit-react-native/commit/2bd21249f2f44c4dcebfce52d180ae09443789da) Thanks [@ignaciosantise](https://github.com/ignaciosantise)! - fix(core): avoid blocking the JS thread on iOS when checking installed wallets at startup. The check now uses the native `isAppInstalled` from `@walletconnect/react-native-compat` (available on iOS since 2.10.5), which resolves a boolean instead of rejecting for schemes missing from `LSApplicationQueriesSchemes`, falls back to `Linking.canOpenURL` when it is not available, skips `excludeWalletIds`, and runs the checks in batches.
+
+- [#627](https://github.com/reown-com/appkit-react-native/pull/627) [`49eef41`](https://github.com/reown-com/appkit-react-native/commit/49eef41b85d382d344e8aa1bc09dcccdb5c841ac) Thanks [@ignaciosantise](https://github.com/ignaciosantise)! - chore: clean up package dependencies
+
+  The ethers and wagmi adapters no longer depend on `@reown/appkit-react-native`, which
+  they never imported, and no longer list `@react-native-community/netinfo` and
+  `react-native-get-random-values` as peers. Apps still install both, because
+  `@walletconnect/react-native-compat` requires them. `@reown/appkit-react-native` no longer
+  lists `@walletconnect/utils` as a peer, since it never imported it.
+  `@reown/appkit-common-react-native`, `@reown/appkit-solana-react-native` and
+  `@reown/appkit-coinbase-react-native` now declare the `events` package they import, and
+  the swap input no longer imports types from `bignumber.js` directly.
+
+- [#625](https://github.com/reown-com/appkit-react-native/pull/625) [`2bd2124`](https://github.com/reown-com/appkit-react-native/commit/2bd21249f2f44c4dcebfce52d180ae09443789da) Thanks [@ignaciosantise](https://github.com/ignaciosantise)! - fix: open the modal right away instead of waiting for the wallet prefetch
+
+  `ModalController.open` waited up to 3 seconds for the initial data prefetch before
+  showing the modal, with no feedback, and a `close()` during that wait was ignored.
+  The modal now opens immediately and the connect view shows loading placeholders
+  until the wallets arrive. The "All wallets" count is hidden until it is known.
+
+- [#642](https://github.com/reown-com/appkit-react-native/pull/642) [`b531d85`](https://github.com/reown-com/appkit-react-native/commit/b531d85af4d5b90e42c2d25cdc59738c53fab540) Thanks [@ignaciosantise](https://github.com/ignaciosantise)! - fix(appkit): use the defaultNetwork namespace on first launch and handle declined network switches
+
+  On first launch (nothing stored yet), the active namespace was read before
+  `defaultNetwork` was set, so a non-EVM `defaultNetwork` such as Solana left it
+  empty. `defaultNetwork` is now set first; a namespace stored from a previous
+  session still takes priority.
+  When the wallet declines a network switch from the networks list or the
+  unsupported-network screen, the modal now stays on that screen and shows a
+  "Switch declined" message instead of leaving an unhandled promise rejection.
+
+- [#638](https://github.com/reown-com/appkit-react-native/pull/638) [`79b5864`](https://github.com/reown-com/appkit-react-native/commit/79b5864c87864b1d9150b4a54c6dbc62b64fa334) Thanks [@ignaciosantise](https://github.com/ignaciosantise)! - fix(core): don't show a quote error in Buy Crypto when the amount changes quickly
+
+  `OnRampController.getQuotes` cancels the previous quote request when the amount
+  changes, but only ignored the failure when the error was named `AbortError`.
+  `expo/fetch` (Android) rejects a canceled request with a plain
+  `Error("fetch failed: Fetch request has been canceled")`, so the canceled request
+  cleared the quotes, sent `BUY_FAIL` and showed "Something went wrong. Please try
+  again" even though the latest request was valid. It now checks the request's
+  abort signal instead, and a stale response no longer overwrites newer quotes.
+
+- [#625](https://github.com/reown-com/appkit-react-native/pull/625) [`2bd2124`](https://github.com/reown-com/appkit-react-native/commit/2bd21249f2f44c4dcebfce52d180ae09443789da) Thanks [@ignaciosantise](https://github.com/ignaciosantise)! - chore: build and test the SDK on React Native 0.88 and React 19
+
+  The SDK sources now type-check against the React Native 0.88 and React 19 type
+  definitions as well as the older ones. `TextInput` refs use `ComponentRef<typeof TextInput>`,
+  input and keyboard event types come from the component props instead of type names that
+  React Native 0.88 removed, timer handles use `ReturnType<typeof setTimeout>`, and the
+  `Snackbar` `style` prop accepts animated values. Supported React Native and React versions
+  are unchanged.
+
+- [#640](https://github.com/reown-com/appkit-react-native/pull/640) [`12d6850`](https://github.com/reown-com/appkit-react-native/commit/12d685099302f32eb46fca8c7fcb0906d205c79b) Thanks [@ignaciosantise](https://github.com/ignaciosantise)! - fix(core): send tiny EVM amounts and show "Transaction cancelled" on wallet rejection
+
+  Sending a very small amount (for example 0.0000001 ETH) failed before the wallet was
+  asked, because the amount reached `parseUnits` in exponent notation (`1e-7`). The
+  amount is now passed as plain decimal digits.
+  A wallet rejection reported as "User rejected the request." or with error code 4001
+  showed "Something went wrong"; it now shows "Transaction cancelled".
+
+  Small send amounts now show as plain digits (`0.0000001 ETH`) on the Review send screen
+  and in the Send input, instead of `1e-7`. Long amounts shrink to fit the Review send pill instead
+  of pushing it off screen.
+
+  An amount smaller than the token's smallest unit (for example, less than 1 wei) now shows an
+  "Amount is too small to send" error instead of asking the wallet to send 0.
+
+  Rejecting an ERC-20 send in a WalletConnect wallet now shows "Transaction cancelled": `EVMAdapter.writeContract`
+  keeps the wallet's error code and message instead of throwing "unknown error occurred".
+
+- [#625](https://github.com/reown-com/appkit-react-native/pull/625) [`2bd2124`](https://github.com/reown-com/appkit-react-native/commit/2bd21249f2f44c4dcebfce52d180ae09443789da) Thanks [@ignaciosantise](https://github.com/ignaciosantise)! - fix(core): attribute social & email logins to the app's project id
+
+- [#625](https://github.com/reown-com/appkit-react-native/pull/625) [`2bd2124`](https://github.com/reown-com/appkit-react-native/commit/2bd21249f2f44c4dcebfce52d180ae09443789da) Thanks [@ignaciosantise](https://github.com/ignaciosantise)! - fix(solana): send Phantom an `app_url` that matches the redirect link
+
+  Phantom v26.43.1 and later reject a `connect` request unless `app_url` and `redirect_link`
+  share the same HTTPS origin or the same custom scheme. The Phantom connector sent `metadata.url`
+  as `app_url`, so apps whose redirect is on another host or uses a custom scheme couldn't connect.
+  For Phantom, `app_url` is now derived from the redirect link: its origin for an https link
+  (`https://appkit-lab.reown.com/rn_appkit` → `https://appkit-lab.reown.com`), or its scheme for a
+  custom-scheme link (`appkitrn://` → `appkitrn://`). Solflare has no such rule and keeps sending
+  `metadata.url`, which it uses for the app's title and icon.
+
+- [#625](https://github.com/reown-com/appkit-react-native/pull/625) [`2bd2124`](https://github.com/reown-com/appkit-react-native/commit/2bd21249f2f44c4dcebfce52d180ae09443789da) Thanks [@ignaciosantise](https://github.com/ignaciosantise)! - fix(solana): settle Phantom and Solflare deep link requests
+
+  - A request replaced by a newer one is now rejected instead of never settling.
+  - A request is rejected when the app is back in the foreground for 30 seconds without a wallet redirect.
+    The time spent in the wallet doesn't count.
+  - Deep links that aren't the wallet's answer to the pending request are ignored, instead of failing the request.
+  - `disconnect` always clears the local session (awaited), also when the wallet doesn't answer.
+  - Restoring a stored session that is invalid clears it locally, without opening the wallet on startup.
+  - Calling `init` again destroys the previous provider, so it doesn't keep handling deep links.
+
+- [#625](https://github.com/reown-com/appkit-react-native/pull/625) [`2bd2124`](https://github.com/reown-com/appkit-react-native/commit/2bd21249f2f44c4dcebfce52d180ae09443789da) Thanks [@ignaciosantise](https://github.com/ignaciosantise)! - fix(solana): drop the `@solana/spl-token` dependency
+
+  The Solana adapter used `@solana/spl-token` only to build SPL token transfers. That
+  package pulls in `@solana/buffer-layout-utils` and `bigint-buffer`, a native module
+  with an unpatched vulnerability that also makes package managers fetch `node-gyp` and
+  its build tooling. The adapter now derives the associated token account address itself and
+  builds the create-account and `TransferChecked` instructions with `@solana/kit`, producing the
+  same transaction as before. It doesn't use the `@solana-program/*` clients, which need Metro
+  package exports (on by default only from React Native 0.79), so apps on older React Native
+  versions keep bundling without Metro changes.
+
+- [#625](https://github.com/reown-com/appkit-react-native/pull/625) [`2bd2124`](https://github.com/reown-com/appkit-react-native/commit/2bd21249f2f44c4dcebfce52d180ae09443789da) Thanks [@ignaciosantise](https://github.com/ignaciosantise)! - fix(solana): keep wallet events working after switching network with Phantom or Solflare
+
+  Switching network disconnects and reconnects the wallet. The disconnect destroyed the
+  provider's listeners, so after a network switch the app no longer reacted to the
+  wallet's events (account changes, disconnects) and missed the switch's own
+  `chainChanged` event. The switch now ends the wallet session without removing them.
+
+- [#639](https://github.com/reown-com/appkit-react-native/pull/639) [`55b849e`](https://github.com/reown-com/appkit-react-native/commit/55b849ecefe59e74ae5eb23d6fec6782a1889274) Thanks [@ignaciosantise](https://github.com/ignaciosantise)! - fix(core): swap amount and quote fixes
+
+  - Swap quotes for amounts of 1e21 base units or more (for example 1,000 ETH) are now
+    requested with plain digits instead of `1e+21`.
+  - Switching tokens after a quote of 1,000 or more no longer copies the formatted amount
+    (`1,983.000000`) into the source input, so building the swap no longer fails.
+  - When no quote is returned, the previous output amount and price details are cleared, so
+    a stale quote can't be reviewed or swapped.
+  - `resetState` now clears the cached token prices.
+  - Rejecting a swap or its approval in the wallet now shows "Transaction cancelled", the same
+    message as Send, instead of "Transaction error".
+
+- [#637](https://github.com/reown-com/appkit-react-native/pull/637) [`d300240`](https://github.com/reown-com/appkit-react-native/commit/d300240b9e08a3d91ec11a663df3583b274f9cd6) Thanks [@ignaciosantise](https://github.com/ignaciosantise)! - refactor(ui): replace `TouchableOpacity` with `Pressable` in the numeric keyboard, ahead of React Native deprecating the Touchable components. Keys keep the same press opacity.
+
+- [#625](https://github.com/reown-com/appkit-react-native/pull/625) [`2bd2124`](https://github.com/reown-com/appkit-react-native/commit/2bd21249f2f44c4dcebfce52d180ae09443789da) Thanks [@ignaciosantise](https://github.com/ignaciosantise)! - fix(appkit): handle unsupported networks like AppKit web
+
+  When the wallet switches to a network the app doesn't support, AppKit now stores that
+  network as the active one, so the network button shows "Unknown Network" instead of the
+  previous network. Closing the `UnsupportedChain` view (close button, backdrop or Android
+  back) no longer disconnects the user: the modal shakes and stays open until the user
+  switches to a supported network or disconnects. The account button opens the
+  `UnsupportedChain` view while the active network is unsupported. The `UnsupportedChain` view
+  also opens again if the wallet switches to an unsupported network a second time (the router
+  kept the old view after the modal closed, so AppKit skipped opening it).
+
+  Note: `useAppKit().close()` also shakes instead of closing while the `UnsupportedChain`
+  view (or `SwitchNetwork` opened from it) is shown.
+
+- [#625](https://github.com/reown-com/appkit-react-native/pull/625) [`2bd2124`](https://github.com/reown-com/appkit-react-native/commit/2bd21249f2f44c4dcebfce52d180ae09443789da) Thanks [@ignaciosantise](https://github.com/ignaciosantise)! - fix(wagmi): reset the wagmi connector when the session ends
+
+  The wagmi adapter kept its wagmi connector after the wallet ended the session, or after
+  the session was disconnected from another namespace (e.g. Solana). On the next connection
+  it skipped the wagmi setup, so wagmi stayed disconnected and `switchNetwork` went to the
+  old connector. The adapter now drops the connector, and its wagmi connection, whenever
+  the session ends, removes it from the wagmi config instead of adding a new one on every
+  connection, and handles a failed wagmi connect instead of leaving an unhandled rejection.
+
+- [#644](https://github.com/reown-com/appkit-react-native/pull/644) [`2c43c71`](https://github.com/reown-com/appkit-react-native/commit/2c43c71ce8af43123a9d339451679dbdd8172288) Thanks [@ignaciosantise](https://github.com/ignaciosantise)! - fix(wagmi): remove the connector's provider listeners on removeConnector
+
+  `WagmiAdapter` adds a new wagmi connector for every connection, and that connector
+  subscribes to the provider's `accountsChanged` / `chainChanged` / `disconnect` /
+  `session_delete` events. Removing the connector took it out of the wagmi config but left
+  those listeners on the provider. Because the WalletConnect provider is reused for the life
+  of the app, every connection added another set, and a single wallet event was handled once
+  per past connection. Removing the connector now also removes its provider listeners, and a
+  connector removed while wagmi is still setting it up or connecting it no longer adds them.
+  Such a connector is also no longer reported as connected by wagmi (`useAccount`) after the
+  user disconnects.
+
+- [#625](https://github.com/reown-com/appkit-react-native/pull/625) [`2bd2124`](https://github.com/reown-com/appkit-react-native/commit/2bd21249f2f44c4dcebfce52d180ae09443789da) Thanks [@ignaciosantise](https://github.com/ignaciosantise)! - fix(wagmi): tell wagmi when the wallet switches to a chain outside the wagmi config
+
+  The wagmi `UniversalConnector` dropped `chainChanged` events for chains that were not
+  in the wagmi config. wagmi kept the previous chain while the WalletConnect provider
+  already used the new one, so requests such as `signTypedData` went out with the wrong
+  `chainId`, and AppKit never showed the `UnsupportedChain` view. The connector now
+  forwards every EVM chain change to wagmi, like wagmi's own `walletConnect` connector:
+  `useAccount()` returns `chain: undefined` with the new `chainId`, and AppKit asks the
+  user to switch to a supported network. Non-EVM chain references from the shared
+  provider (Solana, Bitcoin) are still ignored.
+
+  Note: when the wallet is on a chain that isn't in your wagmi config, `useAccount().chain`
+  is now `undefined` (it used to keep the previous chain). Check it before reading
+  `chain.id` or `chain.name`.
+
+- [#625](https://github.com/reown-com/appkit-react-native/pull/625) [`2bd2124`](https://github.com/reown-com/appkit-react-native/commit/2bd21249f2f44c4dcebfce52d180ae09443789da) Thanks [@ignaciosantise](https://github.com/ignaciosantise)! - fix(ui): show full wallet name in wallet list, truncated with ellipsis
+
+- [#643](https://github.com/reown-com/appkit-react-native/pull/643) [`c9be274`](https://github.com/reown-com/appkit-react-native/commit/c9be2740c3a3ce0dc9f8ce260a0adfb7c10becde) Thanks [@ignaciosantise](https://github.com/ignaciosantise)! - fix: trim the wallet search and treat WalletConnect's user rejection codes as rejections
+
+  `ApiController.searchWallet` sent the search text as typed, so `'  rainbow  '` was a
+  different query from `'rainbow'` and could return no results. The text is now trimmed
+  before the request; a search that is only spaces sends no filter, like an empty search.
+  `ErrorUtil.isUserRejectedRequestError` only recognised the codes 4001 and 5002, so a
+  wallet that declined with WalletConnect's `USER_REJECTED` (5000) and a custom message was
+  shown as a generic error instead of a declined request. It now also recognises 5000,
+  5001 (user rejected chains) and 5003 (user rejected events), the rest of WalletConnect's
+  "Rejected (User)" reason codes.
+
+- [#625](https://github.com/reown-com/appkit-react-native/pull/625) [`2bd2124`](https://github.com/reown-com/appkit-react-native/commit/2bd21249f2f44c4dcebfce52d180ae09443789da) Thanks [@ignaciosantise](https://github.com/ignaciosantise)! - chore(deps): update WalletConnect to 2.26.2 and speed up the installed wallets check
+
+  - `@walletconnect/universal-provider` is now 2.26.2. `@walletconnect/utils` no longer loads `ox`'s BLS module and `@noble/curves/bls12-381` at startup, so React Native apps do less work at launch.
+  - Improved the performance of the installed wallets check: AppKit now checks all wallets with a single `getInstalledApps` call from `@walletconnect/react-native-compat` (2.26.2 or later) instead of one `isAppInstalled` call per wallet, which cuts the time to find installed wallets, most noticeably on Android. With an older compat version, or where it isn't available (e.g. Expo Go), AppKit falls back to the previous per-wallet check. Upgrade `@walletconnect/react-native-compat` to 2.26.2 to get the faster check.
+  - SIWX one-click auth uses the SIWX message URI when the wallet's Cacao payload has no `aud`, since `aud` is optional in the newer WalletConnect types.
+
+- [#625](https://github.com/reown-com/appkit-react-native/pull/625) [`2bd2124`](https://github.com/reown-com/appkit-react-native/commit/2bd21249f2f44c4dcebfce52d180ae09443789da) Thanks [@ignaciosantise](https://github.com/ignaciosantise)! - fix: the WalletConnect connecting view no longer starts a second connection while one is still waiting for its pairing URI, and ignores failures from attempts that a newer one replaced. Only a rejection from the wallet reads as "Connection declined"; other failures show "Connection error". The connection error is also cleared when the WalletConnect state is reset.
+
+- Updated dependencies [[`2bd2124`](https://github.com/reown-com/appkit-react-native/commit/2bd21249f2f44c4dcebfce52d180ae09443789da), [`2bd2124`](https://github.com/reown-com/appkit-react-native/commit/2bd21249f2f44c4dcebfce52d180ae09443789da), [`2bd2124`](https://github.com/reown-com/appkit-react-native/commit/2bd21249f2f44c4dcebfce52d180ae09443789da), [`2bd2124`](https://github.com/reown-com/appkit-react-native/commit/2bd21249f2f44c4dcebfce52d180ae09443789da), [`2bd2124`](https://github.com/reown-com/appkit-react-native/commit/2bd21249f2f44c4dcebfce52d180ae09443789da), [`bb7943c`](https://github.com/reown-com/appkit-react-native/commit/bb7943cce2cd381be89ab2ac094115c35c70735e), [`2bd2124`](https://github.com/reown-com/appkit-react-native/commit/2bd21249f2f44c4dcebfce52d180ae09443789da), [`3a296b4`](https://github.com/reown-com/appkit-react-native/commit/3a296b4ed5245fd93581f160b6e3b6b55a71e553), [`2bd2124`](https://github.com/reown-com/appkit-react-native/commit/2bd21249f2f44c4dcebfce52d180ae09443789da), [`49eef41`](https://github.com/reown-com/appkit-react-native/commit/49eef41b85d382d344e8aa1bc09dcccdb5c841ac), [`2bd2124`](https://github.com/reown-com/appkit-react-native/commit/2bd21249f2f44c4dcebfce52d180ae09443789da), [`b531d85`](https://github.com/reown-com/appkit-react-native/commit/b531d85af4d5b90e42c2d25cdc59738c53fab540), [`79b5864`](https://github.com/reown-com/appkit-react-native/commit/79b5864c87864b1d9150b4a54c6dbc62b64fa334), [`2bd2124`](https://github.com/reown-com/appkit-react-native/commit/2bd21249f2f44c4dcebfce52d180ae09443789da), [`12d6850`](https://github.com/reown-com/appkit-react-native/commit/12d685099302f32eb46fca8c7fcb0906d205c79b), [`2bd2124`](https://github.com/reown-com/appkit-react-native/commit/2bd21249f2f44c4dcebfce52d180ae09443789da), [`2bd2124`](https://github.com/reown-com/appkit-react-native/commit/2bd21249f2f44c4dcebfce52d180ae09443789da), [`2bd2124`](https://github.com/reown-com/appkit-react-native/commit/2bd21249f2f44c4dcebfce52d180ae09443789da), [`2bd2124`](https://github.com/reown-com/appkit-react-native/commit/2bd21249f2f44c4dcebfce52d180ae09443789da), [`2bd2124`](https://github.com/reown-com/appkit-react-native/commit/2bd21249f2f44c4dcebfce52d180ae09443789da), [`2bd2124`](https://github.com/reown-com/appkit-react-native/commit/2bd21249f2f44c4dcebfce52d180ae09443789da), [`55b849e`](https://github.com/reown-com/appkit-react-native/commit/55b849ecefe59e74ae5eb23d6fec6782a1889274), [`d300240`](https://github.com/reown-com/appkit-react-native/commit/d300240b9e08a3d91ec11a663df3583b274f9cd6), [`2bd2124`](https://github.com/reown-com/appkit-react-native/commit/2bd21249f2f44c4dcebfce52d180ae09443789da), [`2bd2124`](https://github.com/reown-com/appkit-react-native/commit/2bd21249f2f44c4dcebfce52d180ae09443789da), [`2c43c71`](https://github.com/reown-com/appkit-react-native/commit/2c43c71ce8af43123a9d339451679dbdd8172288), [`2bd2124`](https://github.com/reown-com/appkit-react-native/commit/2bd21249f2f44c4dcebfce52d180ae09443789da), [`2bd2124`](https://github.com/reown-com/appkit-react-native/commit/2bd21249f2f44c4dcebfce52d180ae09443789da), [`c9be274`](https://github.com/reown-com/appkit-react-native/commit/c9be2740c3a3ce0dc9f8ce260a0adfb7c10becde), [`2bd2124`](https://github.com/reown-com/appkit-react-native/commit/2bd21249f2f44c4dcebfce52d180ae09443789da), [`2bd2124`](https://github.com/reown-com/appkit-react-native/commit/2bd21249f2f44c4dcebfce52d180ae09443789da)]:
+  - @reown/appkit-common-react-native@2.1.0
+
 ## 2.0.6
 
 ### Patch Changes
