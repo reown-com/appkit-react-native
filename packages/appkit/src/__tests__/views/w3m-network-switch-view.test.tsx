@@ -10,6 +10,7 @@ import {
   ModalController,
   OptionsController,
   RouterController,
+  SnackController,
   StorageUtil,
   TransactionsController
 } from '@reown/appkit-core-react-native';
@@ -129,6 +130,7 @@ beforeEach(async () => {
   });
   OptionsController.setSiwx(undefined);
   ModalController.setLoading(false);
+  SnackController.hide();
   jest.spyOn(StorageUtil, 'setConnectedConnectors').mockResolvedValue();
   jest.spyOn(StorageUtil, 'getConnectedConnectors').mockResolvedValue([]);
   jest.spyOn(BlockchainApiController, 'fetchIdentity').mockResolvedValue(undefined as any);
@@ -155,6 +157,8 @@ afterEach(async () => {
   for (const namespace of ConnectionsController.state.connections.keys()) {
     await ConnectionsController.disconnect(namespace, false);
   }
+  // Also clears the snackbar's auto-hide timer
+  SnackController.hide();
   jest.restoreAllMocks();
 });
 
@@ -213,8 +217,7 @@ describe('NetworkSwitchView', () => {
 // handler's promise. A fixed handler catches the wallet's rejection, so that promise resolves;
 // today it rejects, which in the app is an unhandled promise rejection.
 describe('NetworksView', () => {
-  // BUG: tapping a connected network doesn't catch the wallet's switch rejection. Fixed in a separate PR; then change it.failing to it.
-  it.failing('handles the wallet rejecting the switch and keeps the current network', async () => {
+  it('handles the wallet rejecting the switch and keeps the current network', async () => {
     RouterController.reset('Account');
     RouterController.push('Networks');
     adapter.switchNetwork.mockRejectedValueOnce(new Error('User rejected'));
@@ -229,13 +232,19 @@ describe('NetworksView', () => {
     await expect(Promise.resolve(pressed)).resolves.toBeUndefined();
     expect(adapter.switchNetwork).toHaveBeenCalledWith(polygon);
     expect(ConnectionsController.state.activeNetwork?.id).toBe(1);
+    // Stays on the list and tells the user the switch didn't happen
+    expect(RouterController.state.view).toBe('Networks');
+    expect(SnackController.state).toMatchObject({
+      open: true,
+      variant: 'error',
+      message: 'Switch declined'
+    });
     view.unmount();
   });
 });
 
 describe('UnsupportedChainView', () => {
-  // BUG: tapping a network doesn't catch the wallet's switch rejection. Fixed in a separate PR; then change it.failing to it.
-  it.failing('handles the wallet rejecting the switch and stays on the view', async () => {
+  it('handles the wallet rejecting the switch and stays on the view', async () => {
     RouterController.reset('UnsupportedChain');
     adapter.switchNetwork.mockRejectedValueOnce(new Error('User rejected'));
     const view = render(
@@ -251,6 +260,11 @@ describe('UnsupportedChainView', () => {
     // The user can still pick another network or disconnect
     expect(RouterController.state.view).toBe('UnsupportedChain');
     expect(view.getByTestId('button-disconnect')).toBeTruthy();
+    expect(SnackController.state).toMatchObject({
+      open: true,
+      variant: 'error',
+      message: 'Switch declined'
+    });
     view.unmount();
   });
 });

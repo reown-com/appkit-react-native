@@ -17,7 +17,9 @@ import {
   ConnectionsController,
   OptionsController,
   AssetController,
-  AssetUtil
+  AssetUtil,
+  LogController,
+  SnackController
 } from '@reown/appkit-core-react-native';
 import type { AppKitNetwork } from '@reown/appkit-common-react-native';
 import styles from './styles';
@@ -55,8 +57,13 @@ export function NetworksView() {
           connectedNetwork => connectedNetwork.caipNetworkId === network.caipNetworkId
         )
       ) {
-        await switchNetwork(network);
-        back();
+        try {
+          await switchNetwork(network);
+          back();
+        } catch (error) {
+          LogController.sendError(error, 'NetworksView.tsx', 'onNetworkPress');
+          SnackController.showError('Switch declined');
+        }
       } else {
         RouterController.push('SwitchNetwork', { network });
       }
