@@ -61,6 +61,12 @@ const ETH_BALANCE: Balance = {
   quantity: { decimals: '18', numeric: '2' },
   price: 2000
 };
+const SOL_BALANCE: Balance = {
+  name: 'Solana',
+  symbol: 'SOL',
+  amount: '3',
+  quantity: { decimals: '9', numeric: '3' }
+};
 const USDC_BALANCE: Balance = {
   name: 'USD Coin',
   symbol: 'USDC',
@@ -305,6 +311,104 @@ describe('SendController.sendToken', () => {
     expect(SnackController.state).toMatchObject({
       variant: 'error',
       message: 'Transaction cancelled'
+    });
+  });
+
+  describe('when the user leaves the review screen before the wallet answers', () => {
+    // A wallet answer the test settles later
+    const pendingSend = (adapter: TestSolanaAdapter) => {
+      let approve!: (signature: string) => void;
+      let reject!: (error: Error) => void;
+      adapter.sendTransaction.mockImplementationOnce(
+        () =>
+          new Promise<string>((resolve, rejectPromise) => {
+            approve = resolve;
+            reject = rejectPromise;
+          })
+      );
+
+      return {
+        approve: () => approve('solana-signature'),
+        reject: (error: Error) => reject(error)
+      };
+    };
+
+    beforeEach(() => {
+      RouterController.push('WalletSendPreview');
+    });
+
+    it('stops loading right away', async () => {
+      const wallet = await connectSolanaWallet();
+      pendingSend(wallet);
+      fillSendForm(SOL_BALANCE, 0.5, SOL_RECEIVER);
+
+      const sending = SendController.sendToken();
+      expect(SendController.state.loading).toBe(true);
+
+      SendController.stopWaitingForSend();
+
+      expect(SendController.state.loading).toBe(false);
+      sending.catch(() => {});
+    });
+
+    it('still says the transaction started if the wallet approves later, without moving the user', async () => {
+      const wallet = await connectSolanaWallet();
+      const answer = pendingSend(wallet);
+      fillSendForm(SOL_BALANCE, 0.5, SOL_RECEIVER);
+      const sending = SendController.sendToken();
+      SendController.stopWaitingForSend();
+
+      // The user went on to something else and started filling another send
+      RouterController.reset('Account');
+      RouterController.push('Swap');
+      SendController.setTokenAmount(2);
+
+      answer.approve();
+      await sending;
+
+      expect(SnackController.state).toMatchObject({
+        variant: 'success',
+        message: 'Transaction started'
+      });
+      expect(RouterController.state.view).toBe('Swap');
+      expect(SendController.state.sendTokenAmount).toBe(2);
+      expect(SendController.state.loading).toBe(false);
+    });
+
+    it("doesn't show an error when the request fails after the user left", async () => {
+      const wallet = await connectSolanaWallet();
+      const answer = pendingSend(wallet);
+      fillSendForm(SOL_BALANCE, 0.5, SOL_RECEIVER);
+      const sending = SendController.sendToken();
+      SendController.stopWaitingForSend();
+
+      answer.reject(new Error('Request expired'));
+      await sending;
+
+      expect(SnackController.state.open).toBe(false);
+      expect(SendController.state.loading).toBe(false);
+    });
+
+    it('keeps loading for a new send when the earlier one finishes', async () => {
+      const wallet = await connectSolanaWallet();
+      const first = pendingSend(wallet);
+      fillSendForm(SOL_BALANCE, 0.5, SOL_RECEIVER);
+      const firstSending = SendController.sendToken();
+      SendController.stopWaitingForSend();
+
+      const second = pendingSend(wallet);
+      const secondSending = SendController.sendToken();
+      first.approve();
+      await firstSending;
+
+      expect(SendController.state.loading).toBe(true);
+      expect(RouterController.state.view).toBe('WalletSendPreview');
+
+      second.approve();
+      await secondSending;
+
+      expect(SendController.state.loading).toBe(false);
+      expect(RouterController.state.view).toBe('AccountDefault');
     });
   });
 });
