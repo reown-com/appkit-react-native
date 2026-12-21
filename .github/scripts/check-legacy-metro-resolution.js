@@ -18,6 +18,9 @@
 //
 // Run it from the repository root after `yarn install`:
 //   node .github/scripts/check-legacy-metro-resolution.js [--verbose]
+//
+// metro-resolver and @babel/parser are pinned in the root devDependencies so
+// the check doesn't depend on which version Yarn hoists.
 
 const fs = require('fs');
 const path = require('path');
