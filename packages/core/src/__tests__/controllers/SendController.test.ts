@@ -351,6 +351,50 @@ describe('SendController.sendToken', () => {
       sending.catch(() => {});
     });
 
+    it('finishes like a normal send if the user only went back to the same send', async () => {
+      const wallet = await connectSolanaWallet();
+      const answer = pendingSend(wallet);
+      fillSendForm(SOL_BALANCE, 0.5, SOL_RECEIVER);
+      const sending = SendController.sendToken();
+      // Back from Review send to the Send form, which still has the same token, amount and receiver
+      RouterController.goBack();
+      SendController.stopWaitingForSend();
+
+      answer.approve();
+      await sending;
+
+      expect(SnackController.state).toMatchObject({
+        variant: 'success',
+        message: 'Transaction started'
+      });
+      // The form is cleared, so the same transfer can't be sent twice by accident
+      expect(RouterController.state.view).toBe('AccountDefault');
+      expect(SendController.state).toMatchObject({
+        token: undefined,
+        sendTokenAmount: undefined,
+        receiverAddress: undefined,
+        loading: false
+      });
+    });
+
+    it('keeps a different send the user started on the Send form', async () => {
+      const wallet = await connectSolanaWallet();
+      const answer = pendingSend(wallet);
+      fillSendForm(SOL_BALANCE, 0.5, SOL_RECEIVER);
+      const sending = SendController.sendToken();
+      RouterController.goBack();
+      SendController.stopWaitingForSend();
+      // Back on the Send form, the user changes the amount for another send
+      SendController.setTokenAmount(2);
+
+      answer.approve();
+      await sending;
+
+      expect(RouterController.state.view).toBe('WalletSend');
+      expect(SendController.state.sendTokenAmount).toBe(2);
+      expect(SendController.state.receiverAddress).toBe(SOL_RECEIVER);
+    });
+
     it('still says the transaction started if the wallet approves later, without moving the user', async () => {
       const wallet = await connectSolanaWallet();
       const answer = pendingSend(wallet);

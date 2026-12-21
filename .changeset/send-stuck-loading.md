@@ -14,6 +14,7 @@ fix(core): stop the Send loading when the user leaves Review send
 
 When the wallet didn't answer a send, going back from Review send or closing
 the modal left the Send screens loading until the request expired. Leaving the
-screen now stops waiting. If the wallet answers later, AppKit still says the
-transaction started, but doesn't move the user or clear a new send, and a late
-error isn't shown.
+screen now stops waiting. If the wallet approves later while the user is still on
+the same send, it finishes as usual, so the filled form can't be sent twice. If
+the user moved on, AppKit only says the transaction started, without moving them
+or clearing a new send, and a late error isn't shown.
