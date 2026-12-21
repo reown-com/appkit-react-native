@@ -341,6 +341,104 @@ describe('SwapController', () => {
     });
   });
 
+  describe('quotes that answer late', () => {
+    // Holds each quote answer until the test releases it, so answers can arrive out of order
+    function holdQuotes() {
+      const quote = routes['GET /v1/convert/quotes']!;
+      const pending: Array<() => void> = [];
+      routes['GET /v1/convert/quotes'] = call =>
+        new Promise(resolve => pending.push(() => resolve(quote(call))));
+
+      return pending;
+    }
+
+    it('after switching tokens, quotes only the previous output amount', async () => {
+      setUpApi();
+      await connectWallet();
+      await openSwapEthToUsdc();
+      const quotesBefore = requestsTo('GET', '/v1/convert/quotes').length;
+
+      SwapController.switchTokens();
+      await settle();
+
+      // One request, USDC -> ETH for the 1,983 USDC that 1 ETH was quoted at.
+      // Not one for 1 USDC (the old "1" with the new tokens).
+      const newQuotes = requestsTo('GET', '/v1/convert/quotes').slice(quotesBefore);
+      expect(newQuotes.map(q => q.params)).toEqual([
+        expect.objectContaining({ from: USDC, to: ETH, amount: '1983000000' })
+      ]);
+      // 1,983 USDC * 0.0005
+      expect(SwapController.state.toTokenAmount).toBe('0.991500');
+      expect(SwapController.state.sourceTokenPriceInUSD).toBe(1);
+      expect(SwapController.state.toTokenPriceInUSD).toBe(2000);
+    });
+
+    it('keeps the quote for the latest amount when an older quote answers last', async () => {
+      setUpApi();
+      await connectWallet();
+      await openSwapEthToUsdc();
+      const pending = holdQuotes();
+
+      SwapController.setSourceTokenAmount('1');
+      SwapController.swapTokens();
+      SwapController.setSourceTokenAmount('2');
+      SwapController.swapTokens();
+      await settle();
+      expect(pending).toHaveLength(2);
+
+      // The quote for 2 ETH answers first, the one for 1 ETH after it
+      pending[1]!();
+      await settle();
+      expect(SwapController.state.loadingQuote).toBe(false);
+      pending[0]!();
+      await settle();
+
+      expect(SwapController.state.sourceTokenAmount).toBe('2');
+      expect(SwapController.state.toTokenAmount).toBe('3,966.000000');
+    });
+
+    it('keeps loading until the latest quote answers', async () => {
+      setUpApi();
+      await connectWallet();
+      await openSwapEthToUsdc();
+      const pending = holdQuotes();
+
+      SwapController.setSourceTokenAmount('1');
+      SwapController.swapTokens();
+      SwapController.setSourceTokenAmount('2');
+      SwapController.swapTokens();
+      await settle();
+
+      pending[0]!();
+      await settle();
+      expect(SwapController.state.loadingQuote).toBe(true);
+
+      pending[1]!();
+      await settle();
+      expect(SwapController.state.loadingQuote).toBe(false);
+      expect(SwapController.state.toTokenAmount).toBe('3,966.000000');
+    });
+
+    it('drops a quote still loading when the amount is cleared', async () => {
+      setUpApi();
+      await connectWallet();
+      await openSwapEthToUsdc();
+      const pending = holdQuotes();
+
+      SwapController.setSourceTokenAmount('2');
+      SwapController.swapTokens();
+      await settle();
+      SwapController.setSourceTokenAmount('');
+      SwapController.swapTokens();
+
+      pending[0]!();
+      await settle();
+
+      expect(SwapController.state.toTokenAmount).toBe('');
+      expect(SwapController.state.loadingQuote).toBe(false);
+    });
+  });
+
   describe('building and sending transactions', () => {
     it('asks for an approval first, sends it, then builds the swap once the allowance is granted', async () => {
       const api = setUpApi();

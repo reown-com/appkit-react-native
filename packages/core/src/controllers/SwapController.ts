@@ -153,6 +153,9 @@ const initialState: SwapControllerState = {
 
 const state = proxy<SwapControllerState>({ ...initialState });
 
+// Only the latest quote request may update the state; an older one can answer after it
+let latestQuoteRequest = 0;
+
 // -- Controller ---------------------------------------- //
 export const SwapController = {
   state,
@@ -229,8 +232,18 @@ export const SwapController = {
         ? '1'
         : state.toTokenAmount && NumberUtil.bigNumber(state.toTokenAmount).toFixed();
 
-    this.setSourceToken(newSourceToken);
-    this.setToToken(newToToken);
+    if (newSourceToken && newToToken) {
+      // Swap tokens, prices and amount together and quote once. Each setter quotes on its own,
+      // which would ask for the new tokens with the old amount.
+      const { sourceTokenPriceInUSD, toTokenPriceInUSD } = state;
+      state.sourceToken = newSourceToken;
+      state.toToken = newToToken;
+      state.sourceTokenPriceInUSD = toTokenPriceInUSD;
+      state.toTokenPriceInUSD = sourceTokenPriceInUSD;
+    } else {
+      this.setSourceToken(newSourceToken);
+      this.setToToken(newToToken);
+    }
 
     this.setSourceTokenAmount(newSourceTokenAmount);
     this.setToTokenAmount('');
@@ -458,8 +471,12 @@ export const SwapController = {
     const sourceToken = state.sourceToken;
     const toToken = state.toToken;
     const haveSourceTokenAmount = NumberUtil.bigNumber(state.sourceTokenAmount).isGreaterThan(0);
+    // Also drops any quote still in flight for the previous input
+    const quoteRequest = ++latestQuoteRequest;
 
     if (!toToken || !sourceToken || state.loadingPrices || !haveSourceTokenAmount || !address) {
+      state.loadingQuote = false;
+
       return;
     }
 
@@ -479,6 +496,10 @@ export const SwapController = {
         // toFixed avoids exponential notation ('1e+21') for large amounts
         amount: amountDecimal.toFixed(0)
       });
+
+      if (quoteRequest !== latestQuoteRequest) {
+        return;
+      }
 
       const quoteToAmount = quoteResponse?.quotes?.[0]?.toAmount;
 
@@ -511,10 +532,15 @@ export const SwapController = {
         this.setTransactionDetails();
       }
     } catch (error) {
+      if (quoteRequest !== latestQuoteRequest) {
+        return;
+      }
       LogController.sendError(error, 'SwapController.ts', 'getQuote');
       SnackController.showError('Failed to get swap quote');
     } finally {
-      state.loadingQuote = false;
+      if (quoteRequest === latestQuoteRequest) {
+        state.loadingQuote = false;
+      }
     }
   },
 
