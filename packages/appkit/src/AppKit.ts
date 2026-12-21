@@ -475,8 +475,9 @@ export class AppKit {
 
     const isSIWXRequired = SIWXUtil.getSIWX()?.getRequired?.();
 
-    if (isSIWXRequired) {
-      // Don't close the modal if SIWX is required
+    // Don't close the modal while a connected user still has to sign in. Without a connection
+    // there is nothing to sign, e.g. after picking a network from the network button.
+    if (isSIWXRequired && ConnectionsController.state.isConnected) {
       return;
     }
 

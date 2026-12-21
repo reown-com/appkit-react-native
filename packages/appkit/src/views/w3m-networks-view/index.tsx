@@ -31,6 +31,8 @@ export function NetworksView() {
   const windowSize = Math.min(height, width);
   const { networkImages } = useSnapshot(AssetController.state);
   const { activeNetwork, isConnected } = useSnapshot(ConnectionsController.state);
+  // Read from the snapshot so the list updates when the network changes without a connection
+  const { defaultNetwork } = useSnapshot(OptionsController.state);
   const imageHeaders = ApiController._getApiHeaders();
   const { padding } = useCustomDimensions();
   const numColumns = 4;
@@ -72,7 +74,7 @@ export function NetworksView() {
     return networkList.map(network => {
       const isSelected = isConnected
         ? activeNetwork?.caipNetworkId === network.caipNetworkId
-        : OptionsController.state.defaultNetwork?.caipNetworkId === network.caipNetworkId;
+        : defaultNetwork?.caipNetworkId === network.caipNetworkId;
 
       const networkImage = AssetUtil.getNetworkImage(network, networkImages);
 
