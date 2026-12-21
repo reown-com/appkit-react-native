@@ -408,4 +408,148 @@ describe('WalletConnectConnector flows', () => {
       expect(memory.items.has(KEY)).toBe(false);
     });
   });
+
+  describe('with a session left from an earlier connection', () => {
+    const PENDING_KEY = '@appkit/walletconnect/pending_disconnects';
+    const SOLANA_ACCOUNT = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp:C8MEsample';
+
+    // An older Trust Wallet session (EVM) and the newer one the user connected last (Solana)
+    const trustSession = createSession({
+      topic: 'trust-topic',
+      expiry: 1_000,
+      peer: { metadata: { name: 'Trust Wallet', icons: [] } }
+    });
+    const sampleSession = createSession({
+      topic: 'sample-topic',
+      expiry: 2_000,
+      namespaces: {
+        solana: { accounts: [SOLANA_ACCOUNT], chains: [], methods: [], events: [] }
+      },
+      peer: { metadata: { name: 'Sample Wallet', icons: [] } }
+    });
+
+    const createStorage = (initial: Record<string, unknown> = {}) => {
+      const items = new Map<string, unknown>(Object.entries(initial));
+
+      return {
+        items,
+        storage: {
+          getKeys: jest.fn(async () => [...items.keys()]),
+          getEntries: jest.fn(async () => [...items.entries()]),
+          getItem: jest.fn(async (key: string) => items.get(key)),
+          setItem: jest.fn(async (key: string, value: unknown) => {
+            items.set(key, value);
+          }),
+          removeItem: jest.fn(async (key: string) => {
+            items.delete(key);
+          })
+        } as Storage
+      };
+    };
+
+    // Like WalletConnect: sessions in storage order, and the provider restores the first one
+    const createProviderWith = (sessions: Array<ReturnType<typeof createSession>>) => {
+      const stored = new Map(sessions.map(session => [session.topic, session]));
+      const client = {
+        session: {
+          getAll: () => [...stored.values()],
+          get keys() {
+            return [...stored.keys()];
+          }
+        },
+        disconnect: jest.fn(async ({ topic }: { topic: string }) => {
+          stored.delete(topic);
+        }),
+        core: { relayer: { on: jest.fn() } }
+      };
+      const provider = Object.assign(createUniversalProvider(sessions[0]), {
+        client,
+        // Builds a chain provider for each namespace of the current session
+        createProviders: jest.fn(() => {
+          Object.keys(provider.session?.namespaces ?? {}).forEach(namespace => {
+            provider.rpcProviders[namespace] = { getDefaultChain: jest.fn(() => '1') };
+          });
+        })
+      });
+      provider.rpcProviders = {};
+      provider.createProviders();
+      provider.createProviders.mockClear();
+
+      return { provider, client, stored };
+    };
+
+    const init = async (
+      provider: ReturnType<typeof createProviderWith>['provider'],
+      storageItems = createStorage()
+    ) => {
+      (UniversalProvider.init as jest.Mock).mockResolvedValue(provider);
+      const connector = new WalletConnectConnector({ projectId: 'test-project-id' });
+      await connector.init({ storage: storageItems.storage, metadata });
+      await new Promise(resolve => setImmediate(resolve));
+
+      return connector;
+    };
+
+    it('uses the session connected last after a relaunch, and ends the older one', async () => {
+      const { provider, client, stored } = createProviderWith([trustSession, sampleSession]);
+
+      const connector = await init(provider);
+
+      expect(connector.getWalletInfo()?.name).toBe('Sample Wallet');
+      expect(provider.session?.topic).toBe('sample-topic');
+      // Requests go to the Solana session, not to the old EVM one
+      expect(Object.keys(connector.getNamespaces())).toEqual(['solana']);
+      expect(Object.keys(provider.rpcProviders)).toEqual(['solana']);
+      // Trust Wallet is told its session ended
+      expect(client.disconnect).toHaveBeenCalledWith(
+        expect.objectContaining({ topic: 'trust-topic' })
+      );
+      expect([...stored.keys()]).toEqual(['sample-topic']);
+    });
+
+    it("doesn't switch to a session the user already disconnected", async () => {
+      // The newer session was disconnected while offline and is only waiting to tell the wallet
+      const { provider, client, stored } = createProviderWith([trustSession, sampleSession]);
+      const memory = createStorage({ [PENDING_KEY]: ['sample-topic'] });
+
+      const connector = await init(provider, memory);
+
+      expect(connector.getWalletInfo()?.name).toBe('Trust Wallet');
+      expect(provider.session?.topic).toBe('trust-topic');
+      expect(client.disconnect).toHaveBeenCalledWith(
+        expect.objectContaining({ topic: 'sample-topic' })
+      );
+      expect([...stored.keys()]).toEqual(['trust-topic']);
+    });
+
+    it('ends the session left from before when a new wallet connects', async () => {
+      const { provider, client, stored } = createProviderWith([trustSession]);
+      const connector = await init(provider);
+      provider.connect.mockImplementation(async () => {
+        stored.set(sampleSession.topic, sampleSession);
+        provider.session = sampleSession;
+
+        return sampleSession;
+      });
+
+      await connector.connect({ namespaces: {} as any });
+      await new Promise(resolve => setImmediate(resolve));
+
+      expect(connector.getWalletInfo()?.name).toBe('Sample Wallet');
+      expect(client.disconnect).toHaveBeenCalledWith(
+        expect.objectContaining({ topic: 'trust-topic' })
+      );
+      expect([...stored.keys()]).toEqual(['sample-topic']);
+    });
+
+    it('leaves a single session as it is', async () => {
+      const { provider, client } = createProviderWith([trustSession]);
+
+      const connector = await init(provider);
+
+      expect(connector.getWalletInfo()?.name).toBe('Trust Wallet');
+      expect(provider.createProviders).not.toHaveBeenCalled();
+      expect(client.disconnect).not.toHaveBeenCalled();
+    });
+  });
 });

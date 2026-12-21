@@ -45,6 +45,7 @@ export class WalletConnectConnector extends WalletConnector {
 
     this.provider = provider as Provider;
 
+    await this.useNewestSession(provider);
     await this.restoreSession();
 
     // A disconnect that failed (e.g. offline) is sent again once the relay connects
@@ -67,6 +68,42 @@ export class WalletConnectConnector extends WalletConnector {
       }
       throw error;
     }
+  }
+
+  /**
+   * WalletConnect restores the oldest stored session, but AppKit uses one at a time. When an older
+   * session was never ended (e.g. its disconnect failed), the app would use it instead of the wallet
+   * the user connected last. Use the newest session and end the others.
+   */
+  private async useNewestSession(provider: UniversalProvider) {
+    const sessions = provider.client?.session?.getAll?.() ?? [];
+    if (sessions.length < 2) return;
+
+    // Sessions the user already disconnected are only kept until the wallet is told
+    const pending = await this.getPendingDisconnects();
+    const candidates = sessions.filter(session => !pending.includes(session.topic));
+    if (!candidates.length) return;
+
+    // A session's expiry is set when it's created, so the latest expiry is the newest session
+    const newest = candidates.reduce((a, b) => (b.expiry > a.expiry ? b : a));
+    if (provider.session?.topic !== newest.topic) {
+      provider.session = newest;
+      // Rebuild the chain providers for the new session (createProviders is private in the types)
+      provider.rpcProviders = {};
+      (provider as unknown as { createProviders(): void }).createProviders();
+    }
+
+    await this.endOtherSessions(newest.topic);
+  }
+
+  /** Ends every session except `topic`, telling each wallet (now, or once it's reachable) */
+  private async endOtherSessions(topic: string) {
+    const provider = this.provider as UniversalProvider;
+    const others = (provider.client?.session?.keys ?? []).filter(key => key !== topic);
+    if (!others.length) return;
+
+    await this.updatePendingDisconnects(topics => [...topics, ...others]);
+    this.retryPendingDisconnects();
   }
 
   /** Ends the sessions whose disconnect failed earlier. Each one is retried until it succeeds. */
@@ -237,6 +274,11 @@ export class WalletConnectConnector extends WalletConnector {
     } finally {
       // Also remove it when the attempt fails, otherwise every failed attempt leaks a listener
       provider.off('display_uri', onUri);
+    }
+
+    // Only one session is used at a time, so one left from an earlier connection is ended
+    if (session?.topic) {
+      await this.endOtherSessions(session.topic);
     }
 
     const metadata = session?.peer?.metadata;
