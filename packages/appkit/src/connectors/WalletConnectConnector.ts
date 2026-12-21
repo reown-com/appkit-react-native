@@ -1,4 +1,4 @@
-import { WcController } from '@reown/appkit-core-react-native';
+import { LogController, WcController } from '@reown/appkit-core-react-native';
 import UniversalProvider from '@walletconnect/universal-provider';
 import {
   SafeStorageKeys,
@@ -45,6 +45,12 @@ export class WalletConnectConnector extends WalletConnector {
 
     this.provider = provider as Provider;
 
+    try {
+      await this.useNewestSession(provider);
+    } catch (error) {
+      // Best effort: the app keeps the session WalletConnect restored, and it's tried again next launch
+      LogController.sendError(error, 'WalletConnectConnector.ts', 'useNewestSession');
+    }
     await this.restoreSession();
 
     // A disconnect that failed (e.g. offline) is sent again once the relay connects
@@ -67,6 +73,46 @@ export class WalletConnectConnector extends WalletConnector {
       }
       throw error;
     }
+  }
+
+  /**
+   * WalletConnect restores the oldest stored session, but AppKit uses one at a time. When an older
+   * session was never ended (e.g. its disconnect failed), the app would use it instead of the wallet
+   * the user connected last. Use the session AppKit connected last and end the others.
+   */
+  private async useNewestSession(provider: UniversalProvider) {
+    const sessions = provider.client?.session?.getAll?.() ?? [];
+    if (sessions.length < 2) return;
+
+    // Sessions the user already disconnected are only kept until the wallet is told
+    const pending = await this.getPendingDisconnects();
+    const candidates = sessions.filter(session => !pending.includes(session.topic));
+    if (!candidates.length) return;
+
+    // The session saved on connect. Without one (connected before AppKit saved it), the latest
+    // expiry is the best guess: it's set when the session is created, though a wallet can extend it.
+    const savedTopic = await this.storage?.getItem<string>(SafeStorageKeys.WC_SESSION_TOPIC);
+    const newest =
+      candidates.find(session => session.topic === savedTopic) ??
+      candidates.reduce((a, b) => (b.expiry > a.expiry ? b : a));
+    if (provider.session?.topic !== newest.topic) {
+      provider.session = newest;
+      // Rebuild the chain providers for the new session (createProviders is private in the types)
+      provider.rpcProviders = {};
+      (provider as unknown as { createProviders(): void }).createProviders();
+    }
+
+    await this.endOtherSessions(newest.topic);
+  }
+
+  /** Ends every session except `topic`, telling each wallet (now, or once it's reachable) */
+  private async endOtherSessions(topic: string) {
+    const provider = this.provider as UniversalProvider;
+    const others = (provider.client?.session?.keys ?? []).filter(key => key !== topic);
+    if (!others.length) return;
+
+    await this.updatePendingDisconnects(topics => [...topics, ...others]);
+    this.retryPendingDisconnects();
   }
 
   /** Ends the sessions whose disconnect failed earlier. Each one is retried until it succeeds. */
@@ -237,6 +283,17 @@ export class WalletConnectConnector extends WalletConnector {
     } finally {
       // Also remove it when the attempt fails, otherwise every failed attempt leaks a listener
       provider.off('display_uri', onUri);
+    }
+
+    // Only one session is used at a time, so one left from an earlier connection is ended
+    if (session?.topic) {
+      try {
+        await this.storage?.setItem(SafeStorageKeys.WC_SESSION_TOPIC, session.topic);
+        await this.endOtherSessions(session.topic);
+      } catch (error) {
+        // Best effort: the connection already succeeded, and leftovers are ended on the next launch
+        LogController.sendError(error, 'WalletConnectConnector.ts', 'endOtherSessions');
+      }
     }
 
     const metadata = session?.peer?.metadata;
