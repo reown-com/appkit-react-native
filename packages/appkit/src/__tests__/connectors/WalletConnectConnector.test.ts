@@ -355,6 +355,32 @@ describe('WalletConnectConnector flows', () => {
       expect(memory.items.get(KEY)).toEqual(['session-topic']);
     });
 
+    it('retries again when the relay connects during a retry that is still running', async () => {
+      const memory = createMemoryStorage();
+      const client = createClient(['session-topic']);
+      const { connector } = await initWithClient(memory, client);
+      await expect(connector.disconnect()).rejects.toThrow(OFFLINE);
+
+      // A retry starts while offline and is still waiting when the relay connects
+      let failAttempt!: () => void;
+      client.disconnect.mockImplementationOnce(
+        () =>
+          new Promise<void>((_, reject) => {
+            failAttempt = () => reject(OFFLINE);
+          })
+      );
+      connector.connect({}).catch(() => {});
+      await new Promise(resolve => setImmediate(resolve));
+      await client.reconnect();
+
+      // That attempt fails, but the relay is back, so the session is ended right away
+      failAttempt();
+      for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve));
+
+      expect(client.session.keys).toEqual([]);
+      expect(memory.items.has(KEY)).toBe(false);
+    });
+
     it('ends a pending session on the next app launch', async () => {
       const memory = createMemoryStorage();
       memory.items.set(KEY, ['old-topic']);

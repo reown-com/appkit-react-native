@@ -27,6 +27,7 @@ const USER_DISCONNECTED = { code: 6000, message: 'User disconnected.' };
 export class WalletConnectConnector extends WalletConnector {
   private readonly config: WalletConnectConnectorConfig;
   private retryingDisconnects = false;
+  private retryRequested = false;
 
   constructor(config: WalletConnectConnectorConfig) {
     super({ type: 'walletconnect' });
@@ -70,9 +71,26 @@ export class WalletConnectConnector extends WalletConnector {
 
   /** Ends the sessions whose disconnect failed earlier. Each one is retried until it succeeds. */
   private async retryPendingDisconnects() {
-    if (this.retryingDisconnects) return;
+    // A trigger during a running retry (e.g. the relay connects while it still fails offline)
+    // runs it once more, instead of waiting for the next launch or connect
+    if (this.retryingDisconnects) {
+      this.retryRequested = true;
+
+      return;
+    }
     this.retryingDisconnects = true;
 
+    try {
+      do {
+        this.retryRequested = false;
+        await this.sendPendingDisconnects();
+      } while (this.retryRequested);
+    } finally {
+      this.retryingDisconnects = false;
+    }
+  }
+
+  private async sendPendingDisconnects() {
     try {
       const pending = await this.getPendingDisconnects();
       if (!pending.length) return;
@@ -103,8 +121,6 @@ export class WalletConnectConnector extends WalletConnector {
       }
     } catch {
       // Storage or client not ready: try again on the next trigger
-    } finally {
-      this.retryingDisconnects = false;
     }
   }
 
