@@ -1,6 +1,7 @@
 import { WcController } from '@reown/appkit-core-react-native';
 import UniversalProvider from '@walletconnect/universal-provider';
 import {
+  SafeStorageKeys,
   WalletConnector,
   type AppKitNetwork,
   type Namespaces,
@@ -20,8 +21,12 @@ interface WalletConnectConnectorConfig {
   projectId: string;
 }
 
+// Same reason as WalletConnect's getSdkError('USER_DISCONNECTED')
+const USER_DISCONNECTED = { code: 6000, message: 'User disconnected.' };
+
 export class WalletConnectConnector extends WalletConnector {
   private readonly config: WalletConnectConnectorConfig;
+  private retryingDisconnects = false;
 
   constructor(config: WalletConnectConnectorConfig) {
     super({ type: 'walletconnect' });
@@ -40,6 +45,82 @@ export class WalletConnectConnector extends WalletConnector {
     this.provider = provider as Provider;
 
     await this.restoreSession();
+
+    // A disconnect that failed (e.g. offline) is sent again once the relay connects
+    provider.client?.core?.relayer?.on('relayer_connect', () => {
+      this.retryPendingDisconnects();
+    });
+    this.retryPendingDisconnects();
+  }
+
+  override async disconnect() {
+    const topic = (this.provider as UniversalProvider | undefined)?.session?.topic;
+
+    try {
+      await super.disconnect();
+    } catch (error) {
+      // WalletConnect only deletes the session after the wallet is told, so when that fails (e.g.
+      // offline) the session stays alive on both sides. Remember it and end it on the next retry.
+      if (topic) {
+        await this.updatePendingDisconnects(topics => [...topics, topic]);
+      }
+      throw error;
+    }
+  }
+
+  /** Ends the sessions whose disconnect failed earlier. Each one is retried until it succeeds. */
+  private async retryPendingDisconnects() {
+    if (this.retryingDisconnects) return;
+    this.retryingDisconnects = true;
+
+    try {
+      const pending = await this.getPendingDisconnects();
+      if (!pending.length) return;
+
+      const provider = this.provider as UniversalProvider;
+      const done: string[] = [];
+
+      for (const topic of pending) {
+        // Already ended (expired, or deleted by the wallet): nothing left to send
+        if (!provider.client.session.keys.includes(topic)) {
+          done.push(topic);
+          continue;
+        }
+
+        try {
+          await provider.client.disconnect({ topic, reason: USER_DISCONNECTED });
+          done.push(topic);
+          if (provider.session?.topic === topic) {
+            provider.session = undefined;
+          }
+        } catch {
+          // Still unreachable: keep it for the next retry
+        }
+      }
+
+      if (done.length) {
+        await this.updatePendingDisconnects(topics => topics.filter(t => !done.includes(t)));
+      }
+    } catch {
+      // Storage or client not ready: try again on the next trigger
+    } finally {
+      this.retryingDisconnects = false;
+    }
+  }
+
+  private async getPendingDisconnects(): Promise<string[]> {
+    const topics = await this.storage?.getItem<string[]>(SafeStorageKeys.WC_PENDING_DISCONNECTS);
+
+    return Array.isArray(topics) ? topics : [];
+  }
+
+  private async updatePendingDisconnects(update: (topics: string[]) => string[]) {
+    const topics = [...new Set(update(await this.getPendingDisconnects()))];
+    if (topics.length) {
+      await this.storage?.setItem(SafeStorageKeys.WC_PENDING_DISCONNECTS, topics);
+    } else {
+      await this.storage?.removeItem(SafeStorageKeys.WC_PENDING_DISCONNECTS);
+    }
   }
 
   override async restoreSession(): Promise<boolean> {
@@ -110,6 +191,9 @@ export class WalletConnectConnector extends WalletConnector {
     }
 
     const provider = this.getProvider() as UniversalProvider;
+
+    // The network is likely back if the user is connecting again
+    this.retryPendingDisconnects();
 
     // @ts-ignore
     provider.on('display_uri', onUri);

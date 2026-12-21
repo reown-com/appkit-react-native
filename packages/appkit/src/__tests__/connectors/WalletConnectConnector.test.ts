@@ -245,4 +245,141 @@ describe('WalletConnectConnector flows', () => {
       expect(provider.setDefaultChain).toHaveBeenNthCalledWith(2, 'eip155:10');
     });
   });
+
+  describe('disconnect while the wallet is unreachable', () => {
+    const KEY = '@appkit/walletconnect/pending_disconnects';
+    const OFFLINE = new Error('No internet connection detected');
+
+    // Storage that keeps values, so a "restart" (a second connector) reads what the first saved
+    const createMemoryStorage = () => {
+      const items = new Map<string, unknown>();
+
+      return {
+        items,
+        storage: {
+          getKeys: jest.fn(async () => [...items.keys()]),
+          getEntries: jest.fn(async () => [...items.entries()]),
+          getItem: jest.fn(async (key: string) => items.get(key)),
+          setItem: jest.fn(async (key: string, value: unknown) => {
+            items.set(key, value);
+          }),
+          removeItem: jest.fn(async (key: string) => {
+            items.delete(key);
+          })
+        } as Storage
+      };
+    };
+
+    // Like WalletConnect's sign-client: the session is only deleted once the wallet is told
+    const createClient = (topics: string[]) => {
+      // Only WalletConnect's real event name counts, so listening to the wrong one fails
+      const relayerListeners: Array<() => void> = [];
+      const client = {
+        session: { keys: [...topics] },
+        online: false,
+        disconnect: jest.fn(async ({ topic }: { topic: string }) => {
+          if (!client.online) throw OFFLINE;
+          client.session.keys = client.session.keys.filter(t => t !== topic);
+        }),
+        core: {
+          relayer: {
+            on: jest.fn((event: string, fn: () => void) => {
+              if (event === 'relayer_connect') relayerListeners.push(fn);
+            })
+          }
+        },
+        // The relay connects again (e.g. the network is back)
+        reconnect: async () => {
+          client.online = true;
+          relayerListeners.forEach(fn => fn());
+          await new Promise(resolve => setImmediate(resolve));
+        }
+      };
+
+      return client;
+    };
+
+    const initWithClient = async (
+      storageItems: ReturnType<typeof createMemoryStorage>,
+      client: ReturnType<typeof createClient>
+    ) => {
+      const provider = Object.assign(createUniversalProvider(createSession()), { client });
+      // UniversalProvider.disconnect goes through the client, so it fails the same way
+      provider.disconnect.mockImplementation(async () => {
+        await client.disconnect({ topic: provider.session!.topic });
+      });
+      (UniversalProvider.init as jest.Mock).mockResolvedValue(provider);
+      const connector = new WalletConnectConnector({ projectId: 'test-project-id' });
+      await connector.init({ storage: storageItems.storage, metadata });
+      await new Promise(resolve => setImmediate(resolve));
+
+      return { connector, provider };
+    };
+
+    it('remembers the session and ends it once the relay connects again', async () => {
+      const memory = createMemoryStorage();
+      const client = createClient(['session-topic']);
+      const { connector, provider } = await initWithClient(memory, client);
+
+      // Offline: the error still reaches AppKit, which cleans up its own state
+      await expect(connector.disconnect()).rejects.toThrow(OFFLINE);
+      expect(memory.items.get(KEY)).toEqual(['session-topic']);
+      expect(client.session.keys).toEqual(['session-topic']);
+
+      await client.reconnect();
+
+      // The wallet is told now, and nothing is left pending
+      expect(client.disconnect).toHaveBeenLastCalledWith({
+        topic: 'session-topic',
+        reason: { code: 6000, message: 'User disconnected.' }
+      });
+      expect(client.session.keys).toEqual([]);
+      expect(memory.items.has(KEY)).toBe(false);
+      expect(provider.session).toBeUndefined();
+    });
+
+    it('keeps the session pending while the wallet is still unreachable', async () => {
+      const memory = createMemoryStorage();
+      const client = createClient(['session-topic']);
+      const { connector } = await initWithClient(memory, client);
+      await expect(connector.disconnect()).rejects.toThrow(OFFLINE);
+
+      // A retry while still offline (e.g. the user starts a new connection) fails again
+      client.disconnect.mockClear();
+      await connector.connect({}).catch(() => {});
+      await new Promise(resolve => setImmediate(resolve));
+
+      expect(client.disconnect).toHaveBeenCalledWith(
+        expect.objectContaining({ topic: 'session-topic' })
+      );
+      expect(memory.items.get(KEY)).toEqual(['session-topic']);
+    });
+
+    it('ends a pending session on the next app launch', async () => {
+      const memory = createMemoryStorage();
+      memory.items.set(KEY, ['old-topic']);
+      const client = createClient(['old-topic']);
+      client.online = true;
+
+      await initWithClient(memory, client);
+
+      expect(client.disconnect).toHaveBeenCalledWith(
+        expect.objectContaining({ topic: 'old-topic' })
+      );
+      expect(client.session.keys).toEqual([]);
+      expect(memory.items.has(KEY)).toBe(false);
+    });
+
+    it('drops a pending session that already ended without sending anything', async () => {
+      const memory = createMemoryStorage();
+      memory.items.set(KEY, ['expired-topic']);
+      const client = createClient([]);
+      client.online = true;
+
+      await initWithClient(memory, client);
+
+      expect(client.disconnect).not.toHaveBeenCalled();
+      expect(memory.items.has(KEY)).toBe(false);
+    });
+  });
 });
