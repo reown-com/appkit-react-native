@@ -157,17 +157,45 @@ describe('SIWXUtil', () => {
       expect(ModalController.close).toHaveBeenCalled();
     });
 
-    it("doesn't store a session when the user rejects the signature", async () => {
+    it("shows 'Signature declined' and doesn't store a session when the user rejects", async () => {
       const siwx = createSiwx();
       OptionsController.setSiwx(siwx);
-      jest.spyOn(ConnectionsController, 'signMessage').mockRejectedValue(new Error('Rejected'));
+      jest
+        .spyOn(ConnectionsController, 'signMessage')
+        .mockRejectedValue(new Error('User rejected the request.'));
+      jest.spyOn(console, 'error').mockImplementation(() => {});
+
+      await SIWXUtil.requestSignMessage();
+
+      expect(siwx.addSession).not.toHaveBeenCalled();
+      expect(SnackController.showError).toHaveBeenCalledWith('Signature declined');
+      expect(ModalController.open).toHaveBeenCalledWith({ view: 'SIWXSignMessage' });
+    });
+
+    it("shows 'Signature declined' when the wallet rejects with an RPC rejection code", async () => {
+      OptionsController.setSiwx(createSiwx());
+      jest
+        .spyOn(ConnectionsController, 'signMessage')
+        .mockRejectedValue({ code: 4001, message: 'Request denied' });
+      jest.spyOn(console, 'error').mockImplementation(() => {});
+
+      await SIWXUtil.requestSignMessage();
+
+      expect(SnackController.showError).toHaveBeenCalledWith('Signature declined');
+    });
+
+    it("shows 'Error signing message' for other signing errors", async () => {
+      const siwx = createSiwx();
+      OptionsController.setSiwx(siwx);
+      jest
+        .spyOn(ConnectionsController, 'signMessage')
+        .mockRejectedValue(new Error('Network error'));
       jest.spyOn(console, 'error').mockImplementation(() => {});
 
       await SIWXUtil.requestSignMessage();
 
       expect(siwx.addSession).not.toHaveBeenCalled();
       expect(SnackController.showError).toHaveBeenCalledWith('Error signing message');
-      expect(ModalController.open).toHaveBeenCalledWith({ view: 'SIWXSignMessage' });
     });
 
     it('throws when SIWX is not set', async () => {
