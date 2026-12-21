@@ -813,7 +813,15 @@ export class AppKit {
         return this.navigate('UnsupportedChain');
       }
 
-      ConnectionsController.setActiveNetwork(namespace, chain);
+      const { activeNamespace } = ConnectionsController.state;
+      if (activeNamespace && activeNamespace !== namespace) {
+        // The wallet changed the chain of a namespace the user isn't on (e.g. eip155 while on
+        // Solana, which wallets do right after connecting or restoring). Keep that namespace's
+        // network up to date without switching the user away from the one they're on.
+        ConnectionsController.updateNetwork(namespace, chain);
+      } else {
+        ConnectionsController.setActiveNetwork(namespace, chain);
+      }
 
       const connection = ConnectionsController.state.connections.get(namespace);
       const isAuth = !!connection?.properties?.provider;

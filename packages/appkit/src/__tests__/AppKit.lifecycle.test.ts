@@ -135,6 +135,52 @@ describe('AppKit connection lifecycle', () => {
       expect(ConnectionsController.state.activeNetwork?.id).toBe(137);
     });
 
+    it('keeps the user on Solana when the wallet changes the EVM chain', async () => {
+      const SOL_ADDRESS = 'CV4JJzh5kYqGvxHy2o1o7GEuLsRW9BzXG8M1SuNVcDbj';
+      const SOL_CHAIN = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp';
+      const solana = {
+        id: '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp',
+        name: 'Solana',
+        chainNamespace: 'solana',
+        caipNetworkId: SOL_CHAIN,
+        nativeCurrency: { name: 'Solana', symbol: 'SOL', decimals: 9 },
+        rpcUrls: { default: { http: ['https://rpc.test'] } }
+      } as unknown as AppKitNetwork;
+      mockWc.connector = new FakeConnector({
+        type: 'walletconnect',
+        namespaces: {
+          ...createNamespaces(),
+          solana: {
+            accounts: [`${SOL_CHAIN}:${SOL_ADDRESS}`],
+            chains: [SOL_CHAIN],
+            methods: [],
+            events: []
+          }
+        } as Namespaces
+      });
+      const solanaAdapter = new FakeAdapter('solana');
+      const appKit = await createAppKit(adapter, {
+        adapters: [adapter, solanaAdapter],
+        networks: [mainnet, polygon, solana]
+      });
+      await appKit.connect();
+      await appKit.switchNetwork(solana);
+      expect(ConnectionsController.state.activeNamespace).toBe('solana');
+
+      provider().emit('chainChanged', '137');
+      await flushPromises();
+
+      // Still on Solana, and the EVM connection follows the wallet's chain
+      expect(ConnectionsController.state.activeNamespace).toBe('solana');
+      expect(ConnectionsController.state.activeNetwork?.caipNetworkId).toBe(SOL_CHAIN);
+      expect(ConnectionsController.state.connections.get('eip155')?.caipNetwork).toBe('eip155:137');
+
+      // Picking an EVM network in the app still moves the user to EVM
+      await appKit.switchNetwork(polygon);
+      expect(ConnectionsController.state.activeNamespace).toBe('eip155');
+      expect(ConnectionsController.state.activeNetwork?.id).toBe(137);
+    });
+
     it('shows the unsupported chain view when the wallet changes to an unknown chain', async () => {
       // An unsupported chain the wallet approved, so the adapter forwards the event
       mockWc.connector = new FakeConnector({
