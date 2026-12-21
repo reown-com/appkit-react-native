@@ -49,6 +49,15 @@ const state = proxy<SendControllerState>({
   loading: false
 });
 
+// The send the review screen is waiting for. Leaving the screen stops waiting for it.
+let currentSend = 0;
+
+const SEND_VIEWS: Array<typeof RouterController.state.view> = [
+  'WalletSend',
+  'WalletSendSelectToken',
+  'WalletSendPreview'
+];
+
 // -- Controller ---------------------------------------- //
 export const SendController = {
   state,
@@ -98,6 +107,19 @@ export const SendController = {
       network: ConnectionsController.state.activeNetwork?.caipNetworkId
     };
 
+    const sendId = ++currentSend;
+    // False once the user left the review screen while the wallet hadn't answered
+    const isWaiting = () => sendId === currentSend;
+    // The user went back but is still on this same send, with no other send waiting. A send
+    // approved late then finishes as usual, so the filled form can't be sent a second time.
+    const { token, sendTokenAmount, receiverAddress } = this.state;
+    const isStillOnThisSend = () =>
+      SEND_VIEWS.includes(RouterController.state.view) &&
+      !this.state.loading &&
+      this.state.token === token &&
+      this.state.sendTokenAmount === sendTokenAmount &&
+      this.state.receiverAddress === receiverAddress;
+
     try {
       this.state.loading = true;
 
@@ -120,14 +142,18 @@ export const SendController = {
           throw new Error('Unsupported chain');
       }
 
+      // The transaction went out, so say so even if the user already left the review screen
       SnackController.showSuccess('Transaction started');
       EventsController.sendEvent({
         type: 'track',
         event: 'SEND_SUCCESS',
         properties: eventProperties
       });
-      RouterController.reset(isAuth ? 'Account' : 'AccountDefault');
-      this.resetState();
+      // Don't move the user away from where they went, or clear a new send they started
+      if (isWaiting() || isStillOnThisSend()) {
+        RouterController.reset(isAuth ? 'Account' : 'AccountDefault');
+        this.resetState();
+      }
     } catch (error: any) {
       LogController.sendError(error, 'SendController.ts', 'sendToken');
       EventsController.sendEvent({
@@ -136,7 +162,12 @@ export const SendController = {
         properties: eventProperties
       });
 
-      if (ErrorUtil.isUserRejectedRequestError(error) || error?.message?.includes('canceled')) {
+      if (!isWaiting()) {
+        // The user moved on (e.g. the request expired after they left): nothing to show
+      } else if (
+        ErrorUtil.isUserRejectedRequestError(error) ||
+        error?.message?.includes('canceled')
+      ) {
         SnackController.showError('Transaction cancelled');
       } else if (error?.message === AMOUNT_TOO_SMALL_MESSAGE) {
         SnackController.showError(AMOUNT_TOO_SMALL_MESSAGE);
@@ -144,8 +175,19 @@ export const SendController = {
         SnackController.showError('Something went wrong');
       }
     } finally {
-      this.state.loading = false;
+      if (isWaiting()) {
+        this.state.loading = false;
+      }
     }
+  },
+
+  /**
+   * Stops waiting for the wallet's answer, e.g. when the user leaves the review screen. Without it
+   * the screens keep loading until a wallet that never answers lets the request expire.
+   */
+  stopWaitingForSend() {
+    currentSend++;
+    state.loading = false;
   },
 
   async sendEvmToken() {

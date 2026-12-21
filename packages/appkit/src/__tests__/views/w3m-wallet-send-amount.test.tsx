@@ -55,3 +55,22 @@ describe('send amount on screen', () => {
     expect(queryByDisplayValue('1e-7')).toBeNull();
   });
 });
+
+describe('leaving Review send while the wallet has not answered', () => {
+  beforeEach(() => {
+    SendController.resetState();
+    SendController.setToken(ETH);
+    SendController.setTokenAmount(0.001);
+    SendController.setReceiverAddress('0x1111111111111111111111111111111111111111');
+  });
+
+  it('stops the loading when the screen goes away (back or close)', () => {
+    const view = render(<WalletSendPreviewView />);
+    // Waiting for the wallet
+    SendController.setLoading(true);
+
+    view.unmount();
+
+    expect(SendController.state.loading).toBe(false);
+  });
+});

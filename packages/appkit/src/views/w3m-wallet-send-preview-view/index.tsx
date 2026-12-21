@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { useSnapshot } from 'valtio';
 import { ScrollView } from 'react-native';
 import {
@@ -59,13 +60,16 @@ export function WalletSendPreviewView() {
         truncate: 'middle'
       });
 
+  // Leaving this screen (back, close or cancel) stops waiting for the wallet
+  useEffect(() => () => SendController.stopWaitingForSend(), []);
+
   const onSend = () => {
     SendController.sendToken();
   };
 
   const onCancel = () => {
     RouterController.goBack();
-    SendController.setLoading(false);
+    SendController.stopWaitingForSend();
   };
 
   return (
