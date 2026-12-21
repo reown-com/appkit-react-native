@@ -39,7 +39,8 @@ export function SIWXSignMessageView() {
       await SIWXUtil.requestSignMessage();
     } catch (error) {
       LogController.sendError(error, 'SIWXSignMessageView.tsx', 'onSign');
-      SnackController.showError('Signature declined');
+      // requestSignMessage handles signing errors itself; this only catches setup errors (no SIWX, account or network)
+      SnackController.showError('Error signing message');
     } finally {
       setIsSigning(false);
     }

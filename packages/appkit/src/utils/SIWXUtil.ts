@@ -1,6 +1,7 @@
 import UniversalProvider from '@walletconnect/universal-provider';
 
 import {
+  ErrorUtil,
   type CaipNetworkId,
   type ChainNamespace,
   type SIWXSession
@@ -153,7 +154,9 @@ export const SIWXUtil = {
         });
       }
       SnackController.hide();
-      SnackController.showError('Error signing message');
+      SnackController.showError(
+        ErrorUtil.isUserRejectedRequestError(error) ? 'Signature declined' : 'Error signing message'
+      );
       EventsController.sendEvent({
         type: 'track',
         event: 'SIWX_AUTH_ERROR',
