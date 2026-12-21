@@ -17,6 +17,14 @@ jobs:
       - name: Setup
         uses: ./.github/actions/setup
 
+      - name: Package manifests
+        run: node .github/scripts/check-package-manifests.js
+
+      # Fails when a package or one of its dependencies can't be bundled by
+      # Metro without package exports (React Native 0.72–0.78).
+      - name: Legacy Metro resolution
+        run: node .github/scripts/check-legacy-metro-resolution.js
+
       - name: Lint
         run: yarn lint
 
