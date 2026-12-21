@@ -55,10 +55,10 @@ jest.mock(
       NetworkImage: () => null,
       IconBox: () => null,
       ListItem: Pressable,
-      CardSelect: ({ name, onPress, testID }: any) => (
-        <Pressable onPress={onPress} testID={testID}>
+      CardSelect: ({ name, onPress, testID, selected }: any) => (
+        <RNPressable onPress={onPress} testID={testID} accessibilityState={{ selected }}>
           <MockText>{name}</MockText>
-        </Pressable>
+        </RNPressable>
       ),
       CardSelectWidth: 0,
       Separator: () => null,
@@ -240,6 +240,71 @@ describe('NetworksView', () => {
       message: 'Switch declined'
     });
     view.unmount();
+  });
+});
+
+describe('NetworksView without a connection', () => {
+  // A dApp that requires sign in (SIWX), like the examples app with "Sign in" turned on
+  const requireSignIn = () =>
+    OptionsController.setSiwx({
+      getRequired: () => true,
+      getSessions: jest.fn().mockResolvedValue([])
+    } as any);
+
+  const renderFromNetworkButton = async () => {
+    for (const namespace of ConnectionsController.state.connections.keys()) {
+      await ConnectionsController.disconnect(namespace, false);
+    }
+    OptionsController.setDefaultNetwork(mainnet);
+    // What the network button does
+    ModalController.open({ view: 'Networks' });
+
+    return render(
+      <AppKitProvider instance={appKit}>
+        <NetworksView />
+      </AppKitProvider>
+    );
+  };
+
+  const isSelected = (view: ReturnType<typeof render>, name: string) =>
+    view.getByTestId(`w3m-network-switch-${name}`).props.accessibilityState?.selected;
+
+  it('picks the network and closes the modal when sign in is required', async () => {
+    requireSignIn();
+    const view = await renderFromNetworkButton();
+    expect(ConnectionsController.state.isConnected).toBe(false);
+
+    await act(async () => {
+      fireEvent.press(view.getByTestId('w3m-network-switch-Polygon'));
+    });
+
+    expect(OptionsController.state.defaultNetwork?.id).toBe(137);
+    expect(ModalController.state.open).toBe(false);
+    view.unmount();
+  });
+
+  it('marks the picked network right away', async () => {
+    const view = await renderFromNetworkButton();
+    expect(isSelected(view, 'Ethereum')).toBe(true);
+
+    // Changed while the list is on screen (e.g. by the app), without any connection
+    await act(async () => {
+      OptionsController.setDefaultNetwork(polygon);
+    });
+
+    expect(isSelected(view, 'Polygon')).toBe(true);
+    expect(isSelected(view, 'Ethereum')).toBe(false);
+    view.unmount();
+  });
+
+  it('keeps the modal open while a connected user still has to sign in', async () => {
+    requireSignIn();
+    // Connected (from beforeEach), and the sign in view is the only one in the modal
+    ModalController.open({ view: 'SIWXSignMessage' });
+
+    appKit.back();
+
+    expect(ModalController.state.open).toBe(true);
   });
 });
 
