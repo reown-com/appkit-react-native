@@ -45,6 +45,7 @@ export interface SafeStorageItems {
   '@appkit/siwx-auth-token': string;
   '@appkit/siwx-nonce-token': string;
   '@appkit/walletconnect/pending_disconnects': string[];
+  '@appkit/walletconnect/session_topic': string;
 }
 
 export const SafeStorageKeys = {
@@ -62,5 +63,6 @@ export const SafeStorageKeys = {
   COINBASE_CONNECTOR_SESSION: '@appkit/coinbase_connector/session',
   SIWX_AUTH_TOKEN: '@appkit/siwx-auth-token',
   SIWX_NONCE_TOKEN: '@appkit/siwx-nonce-token',
-  WC_PENDING_DISCONNECTS: '@appkit/walletconnect/pending_disconnects'
+  WC_PENDING_DISCONNECTS: '@appkit/walletconnect/pending_disconnects',
+  WC_SESSION_TOPIC: '@appkit/walletconnect/session_topic'
 } as const;

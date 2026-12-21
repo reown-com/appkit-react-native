@@ -411,6 +411,7 @@ describe('WalletConnectConnector flows', () => {
 
   describe('with a session left from an earlier connection', () => {
     const PENDING_KEY = '@appkit/walletconnect/pending_disconnects';
+    const TOPIC_KEY = '@appkit/walletconnect/session_topic';
     const SOLANA_ACCOUNT = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp:C8MEsample';
 
     // An older Trust Wallet session (EVM) and the newer one the user connected last (Solana)
@@ -540,6 +541,63 @@ describe('WalletConnectConnector flows', () => {
         expect.objectContaining({ topic: 'trust-topic' })
       );
       expect([...stored.keys()]).toEqual(['sample-topic']);
+    });
+
+    it('keeps the session connected last even when a wallet extended an older one', async () => {
+      // Trust Wallet extended its session, so it now expires later than the newer one
+      const extendedTrust = { ...trustSession, expiry: 5_000 };
+      const { provider, client, stored } = createProviderWith([extendedTrust, sampleSession]);
+      const memory = createStorage({ [TOPIC_KEY]: 'sample-topic' });
+
+      const connector = await init(provider, memory);
+
+      expect(connector.getWalletInfo()?.name).toBe('Sample Wallet');
+      expect(client.disconnect).toHaveBeenCalledWith(
+        expect.objectContaining({ topic: 'trust-topic' })
+      );
+      expect([...stored.keys()]).toEqual(['sample-topic']);
+    });
+
+    it('saves the session it connects, so the next launch keeps it', async () => {
+      const { provider } = createProviderWith([]);
+      const memory = createStorage();
+      const connector = await init(provider, memory);
+      provider.connect.mockResolvedValue(sampleSession);
+
+      await connector.connect({ namespaces: {} as any });
+
+      expect(memory.items.get(TOPIC_KEY)).toBe('sample-topic');
+    });
+
+    it('still connects when ending the old session fails', async () => {
+      const { provider, stored } = createProviderWith([trustSession]);
+      const memory = createStorage();
+      const connector = await init(provider, memory);
+      provider.connect.mockImplementation(async () => {
+        stored.set(sampleSession.topic, sampleSession);
+        provider.session = sampleSession;
+
+        return sampleSession;
+      });
+      // Storage can't be written (e.g. full or not ready)
+      (memory.storage.setItem as jest.Mock).mockRejectedValue(new Error('storage unavailable'));
+
+      await expect(connector.connect({ namespaces: {} as any })).resolves.toEqual(
+        sampleSession.namespaces
+      );
+      expect(connector.getWalletInfo()?.name).toBe('Sample Wallet');
+    });
+
+    it('still starts when choosing the session fails', async () => {
+      const { provider } = createProviderWith([trustSession, sampleSession]);
+      const memory = createStorage();
+      // Storage can't be read
+      (memory.storage.getItem as jest.Mock).mockRejectedValue(new Error('storage unavailable'));
+
+      const connector = await init(provider, memory);
+
+      // Keeps the session WalletConnect restored
+      expect(connector.getWalletInfo()?.name).toBe('Trust Wallet');
     });
 
     it('leaves a single session as it is', async () => {
