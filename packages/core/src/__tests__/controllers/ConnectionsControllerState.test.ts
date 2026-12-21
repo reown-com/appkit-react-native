@@ -502,6 +502,20 @@ describe('ConnectionsController with several namespaces', () => {
     await expect(core.StorageUtil.getActiveNamespace()).resolves.toBe('solana');
   });
 
+  it('updateNetwork changes the EVM network without leaving Solana', async () => {
+    connectBoth();
+    core.ConnectionsController.setActiveNamespace('solana');
+
+    core.ConnectionsController.updateNetwork('eip155', 'eip155:137');
+
+    await flush();
+    expect(core.ConnectionsController.state.activeNamespace).toBe('solana');
+    expect(core.ConnectionsController.state.activeNetwork).toEqual(SOLANA);
+    expect(core.ConnectionsController.state.connections.get('eip155')?.caipNetwork).toBe(
+      'eip155:137'
+    );
+  });
+
   it('disconnecting a connector shared by both namespaces clears both and the stored namespace', async () => {
     const shared = { type: 'walletconnect' };
     connectBoth(shared);

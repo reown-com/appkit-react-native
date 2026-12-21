@@ -355,6 +355,17 @@ export const ConnectionsController = {
     this.setActiveNamespace(namespace);
   },
 
+  /** Changes the network of a namespace's connection without making that namespace active. */
+  updateNetwork(namespace: ChainNamespace, networkId: CaipNetworkId) {
+    const connection = baseState.connections.get(namespace);
+
+    if (!connection) {
+      return;
+    }
+
+    updateConnection(namespace, connection, { caipNetwork: networkId });
+  },
+
   setNetworks(networks: AppKitNetwork[]) {
     baseState.networks = networks;
   },

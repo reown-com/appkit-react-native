@@ -65,6 +65,7 @@ export class AppKit {
   private walletConnectConnectorPromise?: Promise<WalletConnector>;
   private controllersReady: Promise<void>;
   private balanceIntervalId?: ReturnType<typeof setInterval>;
+  private switchingNamespace?: ChainNamespace;
   // Removes the handlers subscribeToAdapterEvents added to each adapter
   private adapterSubscriptions = new Map<BlockchainAdapter, () => void>();
 
@@ -409,7 +410,14 @@ export class AppKit {
     const adapter = this.getAdapterByNamespace(appKitNetwork.chainNamespace);
     if (!adapter) throw new Error('No active adapter');
 
-    await adapter.switchNetwork(appKitNetwork);
+    // While switching, a chainChanged from this namespace's adapter belongs to this switch, so
+    // the chainChanged handler treats the namespace as active (see onChainChanged)
+    this.switchingNamespace = appKitNetwork.chainNamespace;
+    try {
+      await adapter.switchNetwork(appKitNetwork);
+    } finally {
+      this.switchingNamespace = undefined;
+    }
 
     EventsController.sendEvent({
       type: 'track',
@@ -813,12 +821,27 @@ export class AppKit {
         return this.navigate('UnsupportedChain');
       }
 
+      const network = this.networks.find(n => n.id?.toString() === chainId);
+
+      const { activeNamespace } = ConnectionsController.state;
+      const isBackgroundChange =
+        activeNamespace && activeNamespace !== namespace && this.switchingNamespace !== namespace;
+      if (isBackgroundChange) {
+        // The wallet changed the chain of a namespace the user isn't on (e.g. eip155 while on
+        // Solana, which wallets do right after connecting or restoring). Keep that namespace's
+        // network and balance up to date, but don't switch the user away from the one they're on
+        // or run what acts on the active account (send form, activity, SIWX).
+        ConnectionsController.updateNetwork(namespace, chain);
+        this.syncNativeBalance(adapter, network);
+
+        return;
+      }
+
       ConnectionsController.setActiveNetwork(namespace, chain);
 
       const connection = ConnectionsController.state.connections.get(namespace);
       const isAuth = !!connection?.properties?.provider;
 
-      const network = this.networks.find(n => n.id?.toString() === chainId);
       this.syncNativeBalance(adapter, network);
       SendController.resetState();
 
