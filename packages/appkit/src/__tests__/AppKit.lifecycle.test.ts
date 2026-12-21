@@ -9,6 +9,7 @@ import {
   ModalController,
   OptionsController,
   RouterController,
+  SendController,
   StorageUtil,
   TransactionsController
 } from '@reown/appkit-core-react-native';
@@ -135,7 +136,7 @@ describe('AppKit connection lifecycle', () => {
       expect(ConnectionsController.state.activeNetwork?.id).toBe(137);
     });
 
-    it('keeps the user on Solana when the wallet changes the EVM chain', async () => {
+    describe('with EVM and Solana connected', () => {
       const SOL_ADDRESS = 'CV4JJzh5kYqGvxHy2o1o7GEuLsRW9BzXG8M1SuNVcDbj';
       const SOL_CHAIN = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp';
       const solana = {
@@ -146,39 +147,72 @@ describe('AppKit connection lifecycle', () => {
         nativeCurrency: { name: 'Solana', symbol: 'SOL', decimals: 9 },
         rpcUrls: { default: { http: ['https://rpc.test'] } }
       } as unknown as AppKitNetwork;
-      mockWc.connector = new FakeConnector({
-        type: 'walletconnect',
-        namespaces: {
-          ...createNamespaces(),
-          solana: {
-            accounts: [`${SOL_CHAIN}:${SOL_ADDRESS}`],
-            chains: [SOL_CHAIN],
-            methods: [],
-            events: []
-          }
-        } as Namespaces
+
+      // Connects EVM + Solana and leaves the user on Solana
+      const connectOnSolana = async () => {
+        mockWc.connector = new FakeConnector({
+          type: 'walletconnect',
+          namespaces: {
+            ...createNamespaces(),
+            solana: {
+              accounts: [`${SOL_CHAIN}:${SOL_ADDRESS}`],
+              chains: [SOL_CHAIN],
+              methods: [],
+              events: []
+            }
+          } as Namespaces
+        });
+        const appKit = await createAppKit(adapter, {
+          adapters: [adapter, new FakeAdapter('solana')],
+          networks: [mainnet, polygon, solana]
+        });
+        await appKit.connect();
+        await appKit.switchNetwork(solana);
+        expect(ConnectionsController.state.activeNamespace).toBe('solana');
+        jest.mocked(TransactionsController.fetchTransactions).mockClear();
+        adapter.getBalance.mockClear();
+
+        return appKit;
+      };
+
+      it('keeps the user on Solana when the wallet changes the EVM chain', async () => {
+        await connectOnSolana();
+        const resetSend = jest.spyOn(SendController, 'resetState');
+
+        provider().emit('chainChanged', '137');
+        await flushPromises();
+
+        // Still on Solana, and the EVM connection and balance follow the wallet's chain
+        expect(ConnectionsController.state.activeNamespace).toBe('solana');
+        expect(ConnectionsController.state.activeNetwork?.caipNetworkId).toBe(SOL_CHAIN);
+        expect(ConnectionsController.state.connections.get('eip155')?.caipNetwork).toBe(
+          'eip155:137'
+        );
+        expect(adapter.getBalance).toHaveBeenCalledWith(
+          expect.objectContaining({ address: `eip155:137:${ADDRESS}` })
+        );
+        // Nothing that acts on the active (Solana) account runs
+        expect(resetSend).not.toHaveBeenCalled();
+        expect(TransactionsController.fetchTransactions).not.toHaveBeenCalled();
       });
-      const solanaAdapter = new FakeAdapter('solana');
-      const appKit = await createAppKit(adapter, {
-        adapters: [adapter, solanaAdapter],
-        networks: [mainnet, polygon, solana]
+
+      it('runs the network change when the app switches from Solana to an EVM network', async () => {
+        const appKit = await connectOnSolana();
+        // Like wagmi, the adapter reports the new chain while the switch is still running
+        adapter.switchNetwork.mockImplementationOnce(async () => {
+          provider().emit('chainChanged', '137');
+        });
+
+        await appKit.switchNetwork(polygon);
+        await flushPromises();
+
+        expect(ConnectionsController.state.activeNamespace).toBe('eip155');
+        expect(ConnectionsController.state.activeNetwork?.id).toBe(137);
+        expect(TransactionsController.fetchTransactions).toHaveBeenCalledWith(
+          `eip155:137:${ADDRESS}`,
+          true
+        );
       });
-      await appKit.connect();
-      await appKit.switchNetwork(solana);
-      expect(ConnectionsController.state.activeNamespace).toBe('solana');
-
-      provider().emit('chainChanged', '137');
-      await flushPromises();
-
-      // Still on Solana, and the EVM connection follows the wallet's chain
-      expect(ConnectionsController.state.activeNamespace).toBe('solana');
-      expect(ConnectionsController.state.activeNetwork?.caipNetworkId).toBe(SOL_CHAIN);
-      expect(ConnectionsController.state.connections.get('eip155')?.caipNetwork).toBe('eip155:137');
-
-      // Picking an EVM network in the app still moves the user to EVM
-      await appKit.switchNetwork(polygon);
-      expect(ConnectionsController.state.activeNamespace).toBe('eip155');
-      expect(ConnectionsController.state.activeNetwork?.id).toBe(137);
     });
 
     it('shows the unsupported chain view when the wallet changes to an unknown chain', async () => {
