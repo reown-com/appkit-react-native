@@ -14,7 +14,11 @@ import {
   getBase58Encoder,
   getBase64Decoder,
   getBase64Encoder,
-  getBase64EncodedWireTransaction
+  getBase64EncodedWireTransaction,
+  getSignatureFromTransaction,
+  isSolanaError,
+  SOLANA_ERROR__JSON_RPC__SERVER_ERROR_SEND_TRANSACTION_PREFLIGHT_FAILURE,
+  SOLANA_ERROR__TRANSACTION_ERROR__ALREADY_PROCESSED
 } from '@solana/kit';
 import { toBytes } from './utils/bytes';
 import { normalizeBase64 } from './utils/base64';
@@ -230,13 +234,45 @@ export class SolanaAdapter extends SolanaBaseAdapter {
       assertIsFullySignedTransaction(signedTransaction);
 
       // Send the signed transaction
-      const signature = await rpc
-        .sendTransaction(getBase64EncodedWireTransaction(signedTransaction), {
-          encoding: 'base64',
-          skipPreflight: false,
-          preflightCommitment: 'confirmed'
-        })
-        .send();
+      const wireTransaction = getBase64EncodedWireTransaction(signedTransaction);
+      const send = () =>
+        rpc
+          .sendTransaction(wireTransaction, {
+            encoding: 'base64',
+            skipPreflight: false,
+            preflightCommitment: 'confirmed'
+          })
+          .send();
+
+      let signature: string;
+      try {
+        signature = await send();
+      } catch (error) {
+        // An RPC answer (e.g. a failed simulation) won't change by sending again
+        if (isSolanaError(error)) {
+          throw error;
+        }
+
+        // The request never got an answer. On iOS this happens right after coming back from the
+        // wallet: the system closed the app's connections while it was in the background. Sending
+        // the same signed transaction again is safe, the network runs it at most once.
+        try {
+          signature = await send();
+        } catch (retryError) {
+          // The first request reached the network after all
+          if (
+            isSolanaError(
+              retryError,
+              SOLANA_ERROR__JSON_RPC__SERVER_ERROR_SEND_TRANSACTION_PREFLIGHT_FAILURE
+            ) &&
+            isSolanaError(retryError.cause, SOLANA_ERROR__TRANSACTION_ERROR__ALREADY_PROCESSED)
+          ) {
+            signature = getSignatureFromTransaction(signedTransaction);
+          } else {
+            throw retryError;
+          }
+        }
+      }
 
       if (!signature) {
         throw new Error('SolanaAdapter:sendTransaction - no signature returned');

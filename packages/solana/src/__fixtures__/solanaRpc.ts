@@ -105,6 +105,8 @@ export interface FakeRpc {
   calls: RpcCall[];
   /** Raw bytes of every transaction received by `sendTransaction`. */
   sentTransactions: Uint8Array[];
+  /** When set, `sendTransaction` answers with this JSON-RPC error instead of sending. */
+  sendError?: { code: number; message: string; data?: unknown };
   callsTo(method: string): RpcCall[];
   stop(): Promise<void>;
 }
@@ -124,10 +126,31 @@ function toRpcAccount(account: FakeAccount | undefined) {
   };
 }
 
+class RpcError extends Error {
+  constructor(
+    readonly code: number,
+    message: string,
+    readonly data?: unknown
+  ) {
+    super(message);
+  }
+}
+
+// Like a Solana RPC node's answer to a transaction that fails its simulation
+const preflightFailure = (err: unknown) =>
+  new RpcError(-32002, 'Transaction simulation failed', {
+    err,
+    logs: [],
+    accounts: null,
+    unitsConsumed: 0,
+    returnData: null
+  });
+
 export async function startFakeRpc(): Promise<FakeRpc> {
   const accounts = new Map<string, FakeAccount>();
   const calls: RpcCall[] = [];
   const sentTransactions: Uint8Array[] = [];
+  let fakeRpc: FakeRpc;
   const context = { slot: 1, apiVersion: '2.2.0' };
 
   const handle = ({ method, params = [] }: RpcCall) => {
@@ -152,6 +175,15 @@ export async function startFakeRpc(): Promise<FakeRpc> {
           encoding === 'base64'
             ? Uint8Array.from(Buffer.from(params[0], 'base64'))
             : bs58.decode(params[0]);
+        const { sendError } = fakeRpc;
+        if (sendError) {
+          throw new RpcError(sendError.code, sendError.message, sendError.data);
+        }
+        // Like the network, a transaction is only run once
+        const key = Buffer.from(bytes).toString('base64');
+        if (sentTransactions.some(sent => Buffer.from(sent).toString('base64') === key)) {
+          throw preflightFailure('AlreadyProcessed');
+        }
         sentTransactions.push(bytes);
 
         return bs58.encode(decodeTransaction(bytes).signatures[0]!);
@@ -165,6 +197,14 @@ export async function startFakeRpc(): Promise<FakeRpc> {
     try {
       return { jsonrpc: '2.0', id: request.id, result: handle(request) };
     } catch (error) {
+      if (error instanceof RpcError) {
+        return {
+          jsonrpc: '2.0',
+          id: request.id,
+          error: { code: error.code, message: error.message, data: error.data }
+        };
+      }
+
       return {
         jsonrpc: '2.0',
         id: request.id,
@@ -189,7 +229,7 @@ export async function startFakeRpc(): Promise<FakeRpc> {
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address() as AddressInfo;
 
-  return {
+  fakeRpc = {
     url: `http://127.0.0.1:${port}`,
     accounts,
     calls,
@@ -201,6 +241,8 @@ export async function startFakeRpc(): Promise<FakeRpc> {
         server.close(() => resolve());
       })
   };
+
+  return fakeRpc;
 }
 
 // --- Wire-format decoder ---

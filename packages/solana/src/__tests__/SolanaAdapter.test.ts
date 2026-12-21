@@ -305,6 +305,111 @@ describe('SolanaAdapter', () => {
     });
   });
 
+  describe('sendTransaction when the connection drops on the way back from the wallet', () => {
+    // iOS closes the app's connections while the wallet is open, so the first request after
+    // coming back fails in fetch itself, with this message
+    const connectionLost = () => new TypeError('fetch failed: The network connection was lost.');
+    const realFetch = global.fetch;
+    const isSend = (init?: RequestInit) => String(init?.body).includes('"sendTransaction"');
+
+    afterEach(() => {
+      global.fetch = realFetch;
+    });
+
+    /** Fails the first `count` sendTransaction requests. `reachesNetwork` lets them through first. */
+    const dropSendRequests = ({
+      count,
+      reachesNetwork
+    }: {
+      count: number;
+      reachesNetwork: boolean;
+    }) => {
+      let attempts = 0;
+      global.fetch = jest.fn(async (input: any, init?: RequestInit) => {
+        if (!isSend(init)) {
+          return realFetch(input, init);
+        }
+        attempts += 1;
+        if (attempts > count) {
+          return realFetch(input, init);
+        }
+        if (reachesNetwork) {
+          await realFetch(input, init);
+        }
+        throw connectionLost();
+      }) as typeof fetch;
+
+      return { attempts: () => attempts };
+    };
+
+    const send = () =>
+      adapter.sendTransaction({
+        fromAddress: ADDRESSES.sender,
+        toAddress: ADDRESSES.recipient,
+        amount: 0.5,
+        network: createNetwork(rpc.url)
+      });
+
+    it('sends the signed transaction again and returns its signature', async () => {
+      const wallet = connect('walletconnect', 'transaction');
+      const sends = dropSendRequests({ count: 1, reachesNetwork: false });
+
+      const signature = await send();
+
+      expect(sends.attempts()).toBe(2);
+      // Signed once, sent once
+      expect(wallet.requests).toHaveLength(1);
+      expect(rpc.sentTransactions).toHaveLength(1);
+      const sent = decodeTransaction(rpc.sentTransactions[0]!);
+      expect(verifySenderSignature(sent)).toBe(true);
+      expect(signature).toBe(bs58.encode(sent.signatures[0]!));
+    });
+
+    it('returns the signature when the lost request had reached the network', async () => {
+      connect('walletconnect', 'transaction');
+      const sends = dropSendRequests({ count: 1, reachesNetwork: true });
+
+      // The second request is answered "already processed"
+      const signature = await send();
+
+      expect(sends.attempts()).toBe(2);
+      expect(rpc.sentTransactions).toHaveLength(1);
+      expect(signature).toBe(
+        bs58.encode(decodeTransaction(rpc.sentTransactions[0]!).signatures[0]!)
+      );
+    });
+
+    it('fails when the network is still unreachable after sending again', async () => {
+      connect('walletconnect', 'transaction');
+      const sends = dropSendRequests({ count: 2, reachesNetwork: false });
+
+      await expect(send()).rejects.toThrow(
+        'SolanaAdapter:sendTransaction - fetch failed: The network connection was lost.'
+      );
+      expect(sends.attempts()).toBe(2);
+      expect(rpc.sentTransactions).toHaveLength(0);
+    });
+
+    it("doesn't send again when the network answered with an error", async () => {
+      connect('walletconnect', 'transaction');
+      rpc.sendError = {
+        code: -32002,
+        message:
+          'Transaction simulation failed: Attempt to debit an account but found no record of a prior credit.',
+        data: {
+          err: 'AccountNotFound',
+          logs: [],
+          accounts: null,
+          unitsConsumed: 0,
+          returnData: null
+        }
+      };
+
+      await expect(send()).rejects.toThrow('SolanaAdapter:sendTransaction');
+      expect(rpc.callsTo('sendTransaction')).toHaveLength(1);
+    });
+  });
+
   describe('sendTransaction (SPL tokens)', () => {
     const DECIMALS = 6;
 
