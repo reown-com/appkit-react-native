@@ -66,6 +66,8 @@ export class AppKit {
   private controllersReady: Promise<void>;
   private balanceIntervalId?: ReturnType<typeof setInterval>;
   private switchingNamespace?: ChainNamespace;
+  // The latest check for a session on the network the user moved to
+  private siwxCheck?: Promise<void>;
   // Removes the handlers subscribeToAdapterEvents added to each adapter
   private adapterSubscriptions = new Map<BlockchainAdapter, () => void>();
 
@@ -431,6 +433,25 @@ export class AppKit {
       appKitNetwork.chainNamespace,
       appKitNetwork.caipNetworkId
     );
+
+    // Not every switch emits chainChanged: wagmi doesn't when it's already on that chain (e.g.
+    // coming back from Solana), and the Solana adapter never does
+    await this.checkSIWXSession(appKitNetwork.chainNamespace, appKitNetwork.caipNetworkId);
+  }
+
+  /** Asks the user to sign in if there's no session for the network they moved to */
+  private checkSIWXSession(namespace: ChainNamespace, networkId: CaipNetworkId) {
+    const caipAddress = ConnectionsController.state.connections
+      .get(namespace)
+      ?.accounts?.find(account => account.startsWith(`${networkId}:`));
+
+    this.siwxCheck = SIWXUtil.initializeIfEnabled({
+      onDisconnect: this.disconnect,
+      caipAddress,
+      closeModal: RouterController.state.view === 'UnsupportedChain'
+    });
+
+    return this.siwxCheck;
   }
 
   open(options?: AppKitOpenOptions) {
@@ -449,6 +470,13 @@ export class AppKit {
     const isSIWXRequired = SIWXUtil.getSIWX()?.getRequired?.();
 
     if (isSIWXRequired && ConnectionsController.state.isConnected) {
+      // Closed while a network switch was still looking for a session: if it now asks the user to
+      // sign in, let them answer instead of disconnecting
+      await this.siwxCheck;
+      if (ModalController.state.open && RouterController.state.view === 'SIWXSignMessage') {
+        return;
+      }
+
       const sessions = await SIWXUtil.getSessions();
       if (!sessions.length) {
         return await this.disconnect();
@@ -464,6 +492,11 @@ export class AppKit {
     if (RouterUtil.isUnsupportedChainView()) {
       ModalController.shake();
 
+      return;
+    }
+
+    // The network views go back after switching, which must not skip the sign in it asked for
+    if (RouterController.state.view === 'SIWXSignMessage') {
       return;
     }
 
@@ -858,13 +891,10 @@ export class AppKit {
         TransactionsController.fetchTransactions(address, true);
       }
 
-      const closeModal = RouterController.state.view === 'UnsupportedChain';
-
-      SIWXUtil.initializeIfEnabled({
-        onDisconnect: this.disconnect,
-        caipAddress: address,
-        closeModal
-      });
+      // A switch made from the app checks it once it finishes (see switchNetwork)
+      if (this.switchingNamespace !== namespace) {
+        this.checkSIWXSession(namespace, chain);
+      }
     };
 
     const onDisconnect: AdapterEvents['disconnect'] = () => {

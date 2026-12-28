@@ -213,6 +213,114 @@ describe('AppKit connection lifecycle', () => {
           true
         );
       });
+
+      describe('when sign in is required (SIWX)', () => {
+        // Signed in on Solana only, unless the test adds other networks
+        const createSiwx = (signedIn: string[] = [SOL_CHAIN]) => ({
+          getRequired: () => true,
+          getSessions: jest.fn(async (chainId: string) =>
+            signedIn.includes(chainId) ? [{ data: { chainId } }] : []
+          ),
+          setSessions: jest.fn()
+        });
+
+        // The network button, then picking a network: what NetworksView does
+        const pickFromNetworkButton = async (appKit: AppKit, target: AppKitNetwork) => {
+          ModalController.open({ view: 'Networks' });
+          await appKit.switchNetwork(target);
+          appKit.back();
+          await flushPromises();
+        };
+
+        it.each([
+          { reports: "doesn't report the chain, because it was already on it", emits: false },
+          { reports: 'reports the new chain', emits: true }
+        ])('asks to sign in on Ethereum when the adapter $reports', async ({ emits }) => {
+          const appKit = await connectOnSolana();
+          const siwx = createSiwx();
+          OptionsController.setSiwx(siwx as any);
+          adapter.switchNetwork.mockImplementationOnce(async () => {
+            if (emits) provider().emit('chainChanged', '1');
+          });
+
+          await pickFromNetworkButton(appKit, mainnet);
+
+          expect(ModalController.state.open).toBe(true);
+          expect(RouterController.state.view).toBe('SIWXSignMessage');
+          expect(ConnectionsController.state.isConnected).toBe(true);
+          expect(siwx.getSessions).toHaveBeenCalledTimes(1);
+          expect(siwx.getSessions).toHaveBeenCalledWith('eip155:1', ADDRESS);
+        });
+
+        it('checks Ethereum, not Polygon, when the wallet lists eip155:137 before eip155:1', async () => {
+          const appKit = await connectOnSolana();
+          const siwx = createSiwx();
+          OptionsController.setSiwx(siwx as any);
+          ConnectionsController.updateAccounts('eip155', [
+            `eip155:137:${ADDRESS}`,
+            `eip155:1:${ADDRESS}`
+          ]);
+
+          await pickFromNetworkButton(appKit, mainnet);
+
+          expect(siwx.getSessions).toHaveBeenCalledWith('eip155:1', ADDRESS);
+        });
+
+        it('asks to sign in on Solana when coming from Ethereum', async () => {
+          const appKit = await connectOnSolana();
+          await appKit.switchNetwork(mainnet);
+          OptionsController.setSiwx(createSiwx(['eip155:1']) as any);
+
+          await pickFromNetworkButton(appKit, solana);
+
+          expect(ModalController.state.open).toBe(true);
+          expect(RouterController.state.view).toBe('SIWXSignMessage');
+        });
+
+        it('closes the modal and stays connected when already signed in on that network', async () => {
+          const appKit = await connectOnSolana();
+          OptionsController.setSiwx(createSiwx([SOL_CHAIN, 'eip155:1']) as any);
+
+          await pickFromNetworkButton(appKit, mainnet);
+
+          expect(ModalController.state.open).toBe(false);
+          expect(ConnectionsController.state.isConnected).toBe(true);
+        });
+
+        it('asks to sign in instead of disconnecting when the list is closed before the check ends', async () => {
+          const appKit = await connectOnSolana();
+          const siwx = createSiwx();
+          // A slow answer from the server that holds the sessions
+          let answer!: (sessions: never[]) => void;
+          siwx.getSessions.mockImplementationOnce(
+            () => new Promise(resolve => (answer = resolve as typeof answer))
+          );
+          OptionsController.setSiwx(siwx as any);
+          ModalController.open({ view: 'Networks' });
+          const switching = appKit.switchNetwork(mainnet);
+          await flushPromises();
+
+          const closing = appKit.close();
+          await flushPromises();
+          answer([]);
+          await Promise.all([switching, closing]);
+          await flushPromises();
+
+          expect(ConnectionsController.state.isConnected).toBe(true);
+          expect(ModalController.state.open).toBe(true);
+          expect(RouterController.state.view).toBe('SIWXSignMessage');
+        });
+
+        it('still disconnects when the user closes the sign in screen without signing', async () => {
+          const appKit = await connectOnSolana();
+          OptionsController.setSiwx(createSiwx() as any);
+          await pickFromNetworkButton(appKit, mainnet);
+
+          await appKit.close();
+
+          expect(ConnectionsController.state.isConnected).toBe(false);
+        });
+      });
     });
 
     it('shows the unsupported chain view when the wallet changes to an unknown chain', async () => {
