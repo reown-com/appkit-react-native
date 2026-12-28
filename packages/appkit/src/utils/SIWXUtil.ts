@@ -60,8 +60,13 @@ export const SIWXUtil = {
       return;
     }
 
+    // The user may switch network or disconnect while the sessions load. The answer is about a
+    // network they're no longer on, so it must not open, close or disconnect anything
+    const isStale = () => ConnectionsController.getActiveNetworkId() !== `${namespace}:${chainId}`;
+
     try {
       const sessions = await siwx.getSessions(`${namespace}:${chainId}`, address);
+      if (isStale()) return;
 
       if (sessions.length) {
         ModalController.close();
@@ -76,6 +81,7 @@ export const SIWXUtil = {
       }
     } catch (error: unknown) {
       LogController.sendError(error, 'SIWXUtil.ts', 'initializeIfEnabled');
+      if (isStale()) return;
 
       EventsController.sendEvent({
         type: 'track',

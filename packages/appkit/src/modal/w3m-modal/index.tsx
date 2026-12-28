@@ -39,8 +39,12 @@ export function AppKit({ modalContentWrapper }: AppKitProps) {
   const { projectId } = useSnapshot(OptionsController.state);
 
   const handleBackPress = () => {
-    // The unsupported network screen can't be left with back, close() shakes the modal instead
-    if (RouterController.state.history.length > 1 && !RouterUtil.isUnsupportedChainView()) {
+    // The unsupported network screen can't be left with back, close() shakes the modal instead.
+    // Going back from the sign in screen would skip it, so it closes like its cancel button
+    const canGoBack =
+      !RouterUtil.isUnsupportedChainView() && RouterController.state.view !== 'SIWXSignMessage';
+
+    if (RouterController.state.history.length > 1 && canGoBack) {
       return RouterController.goBack();
     }
 

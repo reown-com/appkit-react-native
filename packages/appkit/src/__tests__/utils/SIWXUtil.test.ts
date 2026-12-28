@@ -119,6 +119,20 @@ describe('SIWXUtil', () => {
       expect(ModalController.open).not.toHaveBeenCalled();
     });
 
+    it("doesn't disconnect when the check fails for a network the user already left", async () => {
+      let fail!: (error: Error) => void;
+      OptionsController.setSiwx(
+        createSiwx({ getSessions: jest.fn(() => new Promise<never>((_, r) => (fail = r))) })
+      );
+
+      const check = SIWXUtil.initializeIfEnabled({ onDisconnect });
+      ConnectionsController.setActiveNetwork('eip155', 'eip155:137');
+      fail(new Error('Server down'));
+      await check;
+
+      expect(onDisconnect).not.toHaveBeenCalled();
+    });
+
     it('disconnects and shows an error when the sessions check fails', async () => {
       OptionsController.setSiwx(
         createSiwx({ getSessions: jest.fn().mockRejectedValue(new Error('Server down')) })
