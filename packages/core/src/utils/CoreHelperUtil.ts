@@ -4,6 +4,7 @@ import { Linking, Platform } from 'react-native';
 import {
   BlockchainAdapter,
   ConstantsUtil as CommonConstants,
+  NumberUtil,
   type AdapterType,
   type Balance,
   type CaipAddress,
@@ -228,10 +229,12 @@ export const CoreHelperUtil = {
     if (balance === '0') {
       formattedBalance = '0.000';
     } else if (typeof balance === 'string') {
-      const number = Number(balance);
-      if (number) {
+      const number = NumberUtil.bigNumber(balance);
+      if (!number.isZero()) {
         const regex = new RegExp(`^-?\\d+(?:\\.\\d{0,${decimals}})?`, 'u');
-        formattedBalance = number.toString().match(regex)?.[0];
+        // toFixed() writes every digit. toString() would turn 0.0000003673 into 3.673e-7, which
+        // the regex cuts to 3.673
+        formattedBalance = number.toFixed().match(regex)?.[0];
       }
     }
 

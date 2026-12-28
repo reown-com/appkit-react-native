@@ -393,4 +393,33 @@ describe('CoreHelperUtil', () => {
       expect(getInstalledApps).not.toHaveBeenCalled();
     });
   });
+
+  describe('formatBalance', () => {
+    it.each([
+      // Tiny balances that JavaScript prints as 3.673e-7 and 9e-7
+      { balance: '0.0000003673', button: '0.000 ETH', account: '0.000000 ETH' },
+      { balance: '0.0000009', button: '0.000 ETH', account: '0.000000 ETH' },
+      { balance: '0.000001', button: '0.000 ETH', account: '0.000001 ETH' },
+      { balance: '0.004938271', button: '0.004 ETH', account: '0.004938 ETH' },
+      { balance: '0.0020', button: '0.002 ETH', account: '0.002 ETH' },
+      { balance: '12', button: '12 ETH', account: '12 ETH' },
+      // The Solana adapter already sends it like this
+      { balance: '5e-7', button: '0.000 ETH', account: '0.000000 ETH' },
+      // The Bitcoin adapter separates thousands with commas
+      { balance: '1,234.56', button: '1234.56 ETH', account: '1234.56 ETH' },
+      // Printed as 2.5e+21
+      {
+        balance: '2500000000000000000000.5',
+        button: '2500000000000000000000.5 ETH',
+        account: '2500000000000000000000.5 ETH'
+      }
+    ])('shows $balance as $button and $account', ({ balance, button, account }) => {
+      expect(CoreHelperUtil.formatBalance(balance, 'ETH')).toBe(button);
+      expect(CoreHelperUtil.formatBalance(balance, 'ETH', 6)).toBe(account);
+    });
+
+    it.each(['0', '0.00', '', 'not a number', undefined])('shows %p as 0.000', balance => {
+      expect(CoreHelperUtil.formatBalance(balance, 'ETH')).toBe('0.000 ETH');
+    });
+  });
 });
