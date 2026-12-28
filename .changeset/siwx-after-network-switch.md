@@ -17,3 +17,8 @@ leave the network list open. Closing it then disconnected the wallet, because
 there was no session for the new network. AppKit now looks for a session after
 every switch, and closing the list while it's still looking no longer
 disconnects.
+
+The sign in screen also shows up when the wallet changes the network but the
+app's request fails or never gets an answer, and it no longer appears or closes
+because of a network the user already left or after disconnecting. The Android
+back button closes that screen instead of skipping it.

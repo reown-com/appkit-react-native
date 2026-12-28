@@ -141,4 +141,17 @@ describe('AppKit modal', () => {
     expect(RouterController.state.view).toBe('UnsupportedChain');
     expect(mockClose).toHaveBeenCalled();
   });
+
+  it('does not go back from the sign in view, which would skip it, it calls close instead', () => {
+    RouterController.reset('Networks');
+    RouterController.push('SIWXSignMessage');
+    render(<AppKit />);
+
+    act(() => {
+      mockModalProps.onRequestClose();
+    });
+
+    expect(RouterController.state.view).toBe('SIWXSignMessage');
+    expect(mockClose).toHaveBeenCalled();
+  });
 });

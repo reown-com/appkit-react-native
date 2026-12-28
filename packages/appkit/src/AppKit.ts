@@ -67,7 +67,7 @@ export class AppKit {
   private balanceIntervalId?: ReturnType<typeof setInterval>;
   private switchingNamespace?: ChainNamespace;
   // The latest check for a session on the network the user moved to
-  private siwxCheck?: Promise<void>;
+  private siwxCheck?: { networkId: CaipNetworkId; promise: Promise<void> };
   // Removes the handlers subscribeToAdapterEvents added to each adapter
   private adapterSubscriptions = new Map<BlockchainAdapter, () => void>();
 
@@ -415,6 +415,7 @@ export class AppKit {
     // While switching, a chainChanged from this namespace's adapter belongs to this switch, so
     // the chainChanged handler treats the namespace as active (see onChainChanged)
     this.switchingNamespace = appKitNetwork.chainNamespace;
+    const previousCheck = this.siwxCheck;
     try {
       await adapter.switchNetwork(appKitNetwork);
     } finally {
@@ -434,24 +435,56 @@ export class AppKit {
       appKitNetwork.caipNetworkId
     );
 
+    const check = this.siwxCheck;
+    if (check && check !== previousCheck && check.networkId === appKitNetwork.caipNetworkId) {
+      // The adapter emitted chainChanged during the switch, which already started the check
+      await check.promise;
+
+      return;
+    }
+
     // Not every switch emits chainChanged: wagmi doesn't when it's already on that chain (e.g.
     // coming back from Solana), and the Solana adapter never does
     await this.checkSIWXSession(appKitNetwork.chainNamespace, appKitNetwork.caipNetworkId);
   }
 
   /** Asks the user to sign in if there's no session for the network they moved to */
-  private checkSIWXSession(namespace: ChainNamespace, networkId: CaipNetworkId) {
-    const caipAddress = ConnectionsController.state.connections
-      .get(namespace)
-      ?.accounts?.find(account => account.startsWith(`${networkId}:`));
+  private async checkSIWXSession(namespace: ChainNamespace, networkId: CaipNetworkId) {
+    const closeModal = RouterController.state.view === 'UnsupportedChain';
+    const caipAddress = this.getAccountOnNetwork(namespace, networkId);
 
-    this.siwxCheck = SIWXUtil.initializeIfEnabled({
+    if (!caipAddress) {
+      // Without an account on this network there's nothing to sign in with
+      if (closeModal) ModalController.close();
+
+      return;
+    }
+
+    const promise = SIWXUtil.initializeIfEnabled({
       onDisconnect: this.disconnect,
       caipAddress,
-      closeModal: RouterController.state.view === 'UnsupportedChain'
+      closeModal
     });
+    this.siwxCheck = { networkId, promise };
 
-    return this.siwxCheck;
+    await promise;
+  }
+
+  private getAccountOnNetwork(namespace: ChainNamespace, networkId: CaipNetworkId) {
+    const findAccount = () =>
+      ConnectionsController.state.connections
+        .get(namespace)
+        ?.accounts?.find(account => account.startsWith(`${networkId}:`));
+
+    const account = findAccount();
+    if (account) return account;
+
+    // The wallet may have just added this network. wagmi only reports accounts when the address
+    // changes, so get them from the connector
+    const accounts = this.getAdapterByNamespace(namespace)?.getAccounts();
+    if (accounts?.length) ConnectionsController.updateAccounts(namespace, accounts);
+
+    return findAccount();
   }
 
   open(options?: AppKitOpenOptions) {
@@ -472,7 +505,7 @@ export class AppKit {
     if (isSIWXRequired && ConnectionsController.state.isConnected) {
       // Closed while a network switch was still looking for a session: if it now asks the user to
       // sign in, let them answer instead of disconnecting
-      await this.siwxCheck;
+      await this.siwxCheck?.promise;
       if (ModalController.state.open && RouterController.state.view === 'SIWXSignMessage') {
         return;
       }
@@ -891,10 +924,9 @@ export class AppKit {
         TransactionsController.fetchTransactions(address, true);
       }
 
-      // A switch made from the app checks it once it finishes (see switchNetwork)
-      if (this.switchingNamespace !== namespace) {
-        this.checkSIWXSession(namespace, chain);
-      }
+      // Also during a switch made from the app: its request may fail or never get an answer even
+      // though the wallet did change the network
+      this.checkSIWXSession(namespace, chain);
     };
 
     const onDisconnect: AdapterEvents['disconnect'] = () => {
