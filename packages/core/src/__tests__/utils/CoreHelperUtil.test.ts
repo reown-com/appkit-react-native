@@ -403,6 +403,10 @@ describe('CoreHelperUtil', () => {
       { balance: '0.004938271', button: '0.004 ETH', account: '0.004938 ETH' },
       { balance: '0.0020', button: '0.002 ETH', account: '0.002 ETH' },
       { balance: '12', button: '12 ETH', account: '12 ETH' },
+      // The Solana adapter already sends it like this
+      { balance: '5e-7', button: '0.000 ETH', account: '0.000000 ETH' },
+      // The Bitcoin adapter separates thousands with commas
+      { balance: '1,234.56', button: '1234.56 ETH', account: '1234.56 ETH' },
       // Printed as 2.5e+21
       {
         balance: '2500000000000000000000.5',
